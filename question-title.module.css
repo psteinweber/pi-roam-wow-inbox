@@ -1,0 +1,26 @@
+/* The label's own line above the words, only while it holds one. */
+.slot:not(:empty) {
+	display: block;
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+/* In a list row: before the time. */
+.inRow {
+	order: -1;
+}
+
+/* With a mouse the list stacks the time and the menu button in one cell: they keep it, after the label. */
+@media (width >= 48rem) and (hover: hover) and (pointer: fine) {
+	.inRow {
+		grid-area: 1 / 1;
+	}
+
+	:has(> .inRow) > :not(.inRow) {
+		grid-area: 1 / 2;
+	}
+}
+
+/* The Inbox list is a flex column: its urgent rows come first, each group still newest first. */
+li[data-coding-inbox-item]:has(.inRow) {
+	order: -2;
+}

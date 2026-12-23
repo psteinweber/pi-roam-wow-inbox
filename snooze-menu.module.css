@@ -1,0 +1,20 @@
+.choice {
+	display: flex;
+	flex: 1;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-large);
+}
+
+.when {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* A hint, where the menu's own label is a bold heading. Twice, to win over that one's style in any order. */
+.limit.limit {
+	padding-block: var(--semantic-dimension-space-control-padding-block-small);
+	padding-inline: var(--semantic-dimension-space-control-padding-inline-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

@@ -1,0 +1,335 @@
+// A page with one open request, as the Inbox and the chat card show it, against a stand-in server.
+import {
+	allow,
+	constant,
+	BACKGROUND_CONTEXT as context,
+	defineFacet,
+	epochNow,
+	epochPlus,
+	invalid,
+	type JsonValue,
+	type KindName,
+	type PersonId,
+	Pi,
+	Question,
+	Request,
+	type RequestId,
+	RequestInbox,
+	type SessionId,
+	sessionOf,
+} from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import type { MentionTypeName } from "@earendil-works/pi-roam/v1/mentions";
+import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
+import { type PageStandIns, pageStandIns, type StandIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
+import { PageView, RequestCard, usePageView } from "@earendil-works/pi-roam/v1/web";
+import { type Attach, type AttacherProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect } from "react";
+import { type Snooze, Snoozes, TaskGiving } from "../own.ts";
+import wowInboxWeb from "../web.tsx";
+
+export const session = sessionOf(ids.workspace("s1"));
+// A test's own id: the stand-in server is the only one that reads it.
+export const request = "r1" as RequestId;
+export const other = sessionOf(ids.workspace("s2"));
+export const at = { session, conversation: "1", entry: "2" };
+
+// jsdom has no object URLs; the previews only need an address.
+URL.createObjectURL = () => "blob:test";
+URL.revokeObjectURL = () => {};
+
+/** The page of the running case. */
+export let page: PageStandIns;
+
+export const closePage = () => page.close(context);
+
+const ANN = "ann" as PersonId;
+
+/** What reached the server, in order. */
+export type Sent = {
+	readonly to: "agent" | "other" | "answer" | "decline" | "given";
+	readonly text: string;
+	readonly id?: string;
+};
+
+/** One item of the Inbox. */
+export type More = {
+	readonly request: string;
+	readonly type: string;
+	readonly input: JsonValue;
+	readonly why?: string;
+};
+
+/** The chat card of one open question, on or off this plugin. */
+export async function card({
+	choices,
+	plugin = true,
+	why = "",
+	type = Question.name,
+	input = { question: "Deploy now?", ...(choices === undefined ? {} : { choices }) },
+	reachable = true,
+	snoozes = [],
+	address,
+	expiresIn = 3_600_000,
+	settled = false,
+	phone = false,
+	more = [],
+	history = false,
+	language,
+}: {
+	readonly choices?: string[];
+	readonly plugin?: boolean;
+	readonly why?: string;
+	readonly type?: string;
+	readonly input?: JsonValue;
+	/** Whether the person may read the asking conversation. */
+	readonly reachable?: boolean;
+	readonly snoozes?: Snooze[];
+	/** Opens Pi Roam's own app there, instead of the card alone. */
+	readonly address?: string;
+	readonly expiresIn?: number;
+	readonly settled?: boolean;
+	readonly phone?: boolean;
+	/** Further items of the Inbox, after the first. */
+	readonly more?: readonly More[];
+	/** Whether a closed item is in History. */
+	readonly history?: boolean;
+	readonly language?: string;
+}) {
+	const sent: Sent[] = [];
+	const server = {
+		refuseContext: false,
+		answerable: true,
+		refuseUpload: false,
+		uploaded: [] as string[],
+		settled,
+		refuseGive: false,
+		mayWrite: true,
+		/** How the other session takes a message: `lost`, it arrives and the reply doesn't. */
+		other: "takes" as "takes" | "refuses" | "lost",
+		refuseAnswer: false,
+		/** The items closed meanwhile, by request; `changed` tells the page. */
+		closed: new Set<string>(),
+		changed: () => revision.set(`1:${++revisions}`),
+	};
+	let revisions = 1;
+	const revision = standInValue<string>("1:1");
+	const now = epochNow();
+	const first: More = { request, type, input, why };
+	const waiting = () => [first, ...more].filter((each) => !server.closed.has(each.request)).map(row);
+	const row = ({ request, type, input, why = "" }: More) => ({
+		request: request as RequestId,
+		type,
+		workspace: ids.workspace("s1"),
+		place: "Session",
+		asker: "Ads's agent",
+		why,
+		input,
+		description: "Deploy now?",
+		rule: { kind: "first" as const },
+		atLeast: "participant" as const,
+		raisedAt: now,
+		expiresAt: epochPlus(now, expiresIn),
+		eligible: 1,
+		answered: 0,
+		canAnswer: server.answerable,
+		canWithdraw: false,
+		outcome:
+			server.settled || server.closed.has(request)
+				? { request: request as RequestId, at: now, kind: "resolved" as const }
+				: null,
+		available: true,
+		youAnswered: false,
+		...(reachable ? { conversation: { session, key: at.conversation, entry: at.entry } } : {}),
+	});
+	const closedRow = {
+		...row({ request: "old", type: Question.name, input: { question: "An old one?" } }),
+		canAnswer: false,
+	};
+	page = await pageStandIns(
+		{
+			serve: [
+				{
+					serve: (host) => {
+						host.serve(
+							RequestInbox,
+							(_params, _principal, _admitted, self) => ({
+								revision: revision.watch(self),
+								count: async () => waiting().length,
+								page: async () => ({ rows: history ? [closedRow] : [] }),
+								actionablePage: async ({ after, limit }) => {
+									const all = waiting();
+									const from = after === undefined ? 0 : all.findIndex((each) => each.request === after) + 1;
+									const rows = all.slice(from, from + limit);
+									const last = rows.at(-1);
+									return { rows, ...(last && from + limit < all.length ? { next: last.request } : {}) };
+								},
+							}),
+							{ admit: () => constant(allow({})) },
+						);
+						host.serve(
+							Request,
+							({ request: of }) => ({
+								read: async () => row([first, ...more].find((each) => each.request === of) ?? first),
+								answer: async ({ answer }) => {
+									if (server.refuseAnswer) throw invalid("args", "refused");
+									sent.push({
+										to: "answer",
+										text: (answer as { text?: string }).text ?? JSON.stringify(answer),
+									});
+									return null;
+								},
+								decline: async () => {
+									sent.push({ to: "decline", text: "" });
+									return null;
+								},
+								withdraw: async () => {
+									throw invalid("args", "unused");
+								},
+							}),
+							{ admit: () => constant(allow({ granted: ["view", "respond"] as const })) },
+						);
+					},
+				},
+				{
+					serve: (host) =>
+						host.serve(
+							TaskGiving,
+							() => ({
+								people: async () => [{ person: ANN, name: "Ann" }],
+								give: async ({ to, note }) => {
+									if (server.refuseGive) throw invalid("args", "refused");
+									sent.push({ to: "given", text: `${to}: ${note}` });
+									return null;
+								},
+							}),
+							{ admit: () => constant(allow({ person: ANN })) },
+						),
+				},
+				feed(
+					session,
+					(text, id) => {
+						sent.push({ to: "agent", text, id });
+						if (server.refuseContext) throw invalid("args", "refused");
+					},
+					() => server.mayWrite,
+				),
+				feed(
+					other,
+					(text, id) => {
+						if (server.other === "refuses") throw invalid("args", "refused");
+						sent.push({ to: "other", text, id });
+						if (server.other === "lost") throw new Error("the link broke");
+					},
+					() => true,
+				),
+			],
+			tree: TREE,
+			...(language === undefined ? {} : { language }),
+			...(phone ? { viewport: PHONE } : {}),
+			workspaceKinds: [Project, SessionWorkspace],
+			builtIns: [
+				"commands",
+				"things",
+				"transcript",
+				"mentions",
+				"preferences",
+				...(address === undefined ? [] : ["chrome", "coding", "layout", "sessions"]),
+			],
+			preferences: [[Snoozes, snoozes]],
+			...(address === undefined ? {} : { address }),
+			// Named as a folder install names it: the name decides which form is used.
+			facets: [
+				...(plugin ? [{ name: "dir-wow-inbox-test", facet: wowInboxWeb }] : []),
+				{ name: "test-uploads", facet: uploadsFacet(server) },
+			],
+			allowWarnings: "two plugins register a form for questions, which is how this plugin works",
+		},
+		context,
+	);
+	page.render(address === undefined ? <RequestCard at={at} request={request} /> : <App />);
+	return { sent, server };
+}
+
+const place = (workspace: string, kind: KindName, name: string, more: object = {}) => ({
+	workspace: ids.workspace(workspace),
+	kind,
+	name,
+	...more,
+});
+const inSession = (workspace: string, name: string, more?: object) =>
+	place(workspace, SessionWorkspace.name, name, more);
+
+/** The asking session, others in two projects, and two the person may not write to. */
+const TREE = place("pi", Pi.name, "Root", {
+	role: "editor",
+	children: [
+		place("growth", Project.name, "Growth", {
+			children: [inSession("s1", "Ads"), inSession("s2", "Library"), inSession("s3", "Secret", { ticks: "none" })],
+		}),
+		place("sales", Project.name, "Sales", {
+			children: [inSession("s4", "Mail"), inSession("s5", "Read only", { role: "viewer" })],
+		}),
+	],
+});
+
+/** A session's conversation, handing each message to `take`. */
+function feed(of: SessionId, take: (text: string, id: string) => void, mayWrite: () => boolean): StandIn {
+	return {
+		session: of,
+		serve: (host, calls) => {
+			const unused = (method: string) => (args: unknown, ctx: typeof context) =>
+				calls.answer({ contract: AgentConversation.name, params: {}, method, args }, ctx);
+			host.serve(
+				AgentConversation,
+				() => ({
+					view: () => constant(null),
+					returned: () => constant([]),
+					submit: async ({ parts, requestId }) => {
+						take(parts.map((part) => (typeof part === "string" ? part : `@${part.label}`)).join(""), requestId);
+						return null;
+					},
+					entries: unused("entries"),
+					image: unused("image"),
+					withdraw: unused("withdraw"),
+					take: unused("take"),
+					abort: async () => null,
+					compact: unused("compact"),
+					cancelCompaction: unused("cancelCompaction"),
+				}),
+				{
+					admit: () =>
+						constant(allow({ granted: mayWrite() ? (["read", "send"] as const) : (["read"] as const) })),
+				},
+			);
+		},
+	};
+}
+
+/** What the address shows, drawn by the page host. */
+function App() {
+	return <PageView current page={usePageView()} />;
+}
+
+/** Stands in for the files plugin's uploads. */
+function uploadsFacet(server: { refuseUpload: boolean; uploaded: string[] }) {
+	const attach: Attach = {
+		upload: async (file) => {
+			if (server.refuseUpload) return { kind: "failed", why: "refused" };
+			server.uploaded.push(file.name);
+			const subject = { machine: "m1", path: `/uploads/${file.name}` };
+			return {
+				kind: "landed",
+				mention: { kind: "mention", type: "pi.files.file" as MentionTypeName, subject, label: file.name },
+			};
+		},
+	};
+	function Attacher({ report }: AttacherProps) {
+		useEffect(() => report({ kind: "attach", attach }), [report]);
+		return null;
+	}
+	return defineFacet((_host, self) =>
+		composerPart(self, { slot: "attach", part: "test.uploads", component: Attacher }),
+	);
+}

@@ -1,0 +1,11 @@
+.label {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.words {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

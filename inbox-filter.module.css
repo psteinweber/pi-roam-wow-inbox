@@ -1,0 +1,20 @@
+/* The buttons are drawn at the list's end, where React can't collide with Pi Roam's rows, and shown at its start. */
+:has(> .filter) {
+	display: flex;
+	flex-direction: column;
+}
+
+.filter {
+	order: -1;
+	padding-block: var(--semantic-dimension-space-padding-medium);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+li[data-wow-inbox-hidden] {
+	display: none;
+}
+
+/* All that match are there: "Load more" would only add rows that stay hidden. */
+:has(> .complete) > ul ~ ul {
+	display: none;
+}

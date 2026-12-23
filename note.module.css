@@ -1,0 +1,11 @@
+.note {
+	/* Last in the detail, also when Pi Roam adds a line after it. */
+	order: 1;
+	padding-block-start: var(--semantic-dimension-space-padding-x-large);
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
+.hint {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

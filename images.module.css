@@ -1,0 +1,12 @@
+.image {
+	display: inline-flex;
+	align-items: start;
+}
+
+.preview {
+	block-size: 72px;
+	max-inline-size: 160px;
+	object-fit: cover;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}

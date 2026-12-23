@@ -1,0 +1,10 @@
+/* The chip's own negative tint is too faint to read as red: the fill and text of a red primary button. */
+.urgent,
+.urgent > * {
+	color: var(--semantic-color-text-on-primary-fill);
+}
+
+.urgent {
+	--chip-fill: var(--semantic-color-background-fill-primary-negative);
+	background-color: var(--semantic-color-background-fill-primary-negative);
+}

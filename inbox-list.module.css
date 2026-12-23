@@ -1,0 +1,79 @@
+/* The list is a flex column. From the top: urgent items, items back from a snooze, everything else, each newest first. */
+li[data-coding-inbox-item]:has([data-wow-inbox-back]) {
+	order: -1;
+}
+
+/* Pi Roam's own tabs, or its words alone, give way while this plugin's row is beside them. */
+:has(> .row) > :not(.row) {
+	display: none;
+}
+
+/* The tabs draw the line above the list. */
+:has(> .row) ~ [data-coding-inbox-list] > ul:first-child {
+	border-block-start: 0;
+}
+
+/* From here on as Pi Roam's own Inbox tabs. */
+.tabs {
+	--tab-inset: var(--semantic-dimension-space-padding-small);
+	--tab-start: var(--semantic-dimension-space-padding-medium);
+	margin-inline: calc(-1 * var(--tab-inset));
+	margin-block: calc(-1 * var(--tab-start)) calc(-1 * var(--semantic-dimension-space-padding-x-small));
+	gap: 0;
+}
+
+@media (width < 48rem) {
+	.tabs {
+		--tab-start: var(--semantic-dimension-space-padding-xx-large);
+	}
+}
+
+.tabs [role="tab"],
+.tabs [role="tab"]:focus-visible {
+	color: inherit;
+	font: inherit;
+	margin-inline: 0;
+	padding-block: var(--tab-start)
+		calc(var(--semantic-dimension-space-padding-x-small) + var(--semantic-dimension-space-gap-x-small));
+	padding-inline: calc(var(--semantic-dimension-space-control-gap-x-large) / 2);
+}
+
+.tabs [role="tab"]:first-child {
+	padding-inline-start: var(--tab-inset);
+}
+
+.label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.count {
+	flex: none;
+	min-inline-size: var(--semantic-dimension-size-icon);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-radius: 1em;
+	background: var(--semantic-color-background-fill-primary-information);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
+	pointer-events: none;
+}
+
+/* Nothing here waits. */
+.quiet {
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Above the row's own button, which covers the whole row. */
+.snoozed {
+	position: relative;
+	z-index: 1;
+	align-self: start;
+}
+
+.until {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
