@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { NoAccess } from "./feed.ts";
 import { type Handing, handToSession, NotTaken, type SessionTarget } from "./hand-off.ts";
 import { HandOffButton, type HandTarget, type Receiver } from "./hand-picker.tsx";
-import { useAttachReport, useImages } from "./images.tsx";
+import { moveImages, useAttachReport, useImages } from "./images.tsx";
 import { messages } from "./messages.ts";
 import { NOTE_MAX, Task, type TaskAnswer, TaskGiving, type TaskInput } from "./own.ts";
 import { wowInboxPlugin } from "./plugin.ts";
@@ -33,8 +33,9 @@ import { SnoozeMenu } from "./snooze-menu.tsx";
 import { latestReturn } from "./snooze-times.ts";
 import { useSnooze } from "./snoozes.ts";
 import styles from "./task-form.module.css";
+import { TaskLinks, useReadVersions, useVersion } from "./task-links.tsx";
 import { askMessage, givenMessage, type TaskPress, taskMessage } from "./task-message.ts";
-import { isUrgent } from "./urgent.ts";
+import { besideLabel, isUrgent } from "./urgent.ts";
 import { UrgentLabel } from "./urgent-label.tsx";
 import { WordsField } from "./words-field.tsx";
 
@@ -83,7 +84,7 @@ export function TaskForm(props: Props) {
 	const seen = useRequest(request).shown;
 	const expiresAt = seen?.expiresAt;
 	const place = useRef<HTMLSpanElement>(null);
-	const labelSlot = useLabelSlot(place);
+	const labelSlot = useLabelSlot(place, request);
 	const { clear } = images;
 	const forget = forgetting.overlap;
 	const host = useHost();
@@ -115,18 +116,32 @@ export function TaskForm(props: Props) {
 	// Settled, by whichever button or person: nothing is left to finish.
 	const over = seen !== undefined && seen.outcome !== null;
 	const unfinished = handing !== null;
+	// Every reading of the task: another version may have come or gone.
+	useReadVersions([request], seen);
+	const previous = useVersion(request)?.previous;
+	useEffect(() => {
+		// What the person was writing when the agent updated the task goes on here.
+		if (previous === undefined || !canAnswer) return;
+		const before = slotOf(host, Drafts, previous);
+		const { text } = before.read();
+		if (text !== "" && slotOf(host, Drafts, request).read().text === "") {
+			setDraft((draft) => ({ ...draft, text }));
+			before.remove();
+		}
+		moveImages(host, previous, request);
+	}, [previous, canAnswer, host, request, setDraft]);
 	useEffect(() => {
 		if (over && unfinished) slotOf(host, Handovers, request).remove();
 	}, [over, unfinished, host, request]);
 
+	const open = canAnswer || refreshing;
 	const about = (
 		<>
 			{input.given && <Text className={styles.quiet}>{t("givenBy", input.given.by, input.given.note)}</Text>}
 			<RichText text={input.context} />
-			{why !== "" && <Text className={styles.quiet}>{why}</Text>}
+			{why !== "" && <Text className={styles.quiet}>{open ? besideLabel(why) : why}</Text>}
 		</>
 	);
-	const open = canAnswer || refreshing;
 	const settled = seen?.outcome?.kind === "resolved" ? seen.outcome.result : undefined;
 	// Checked just now: `checkValue` doesn't narrow. Others who may see how it ended learn who has it.
 	const result =
@@ -248,6 +263,7 @@ export function TaskForm(props: Props) {
 	return (
 		<Stack align="stretch" gap="medium">
 			<span hidden ref={place} />
+			<TaskLinks request={request} />
 			<ReasonPlace fallback heading={heading} plain={why}>
 				{about}
 			</ReasonPlace>
@@ -323,7 +339,7 @@ export function TaskForm(props: Props) {
 								onClick={() => void press("declined")}
 								type="button"
 							>
-								{t("wontDo")}
+								{t("decline")}
 							</Button>
 							{reachable && written && (
 								<Button disabled={blocked} hierarchy="secondary" onClick={() => void ask()} type="button">

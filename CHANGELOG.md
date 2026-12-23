@@ -2,7 +2,7 @@
 
 ### Added
 
-- Tasks for people, with a tool for agents, running numbers, Done and "I won't do this". The plugin
+- Tasks for people, with a tool for agents, running numbers, Done and Decline. The plugin
   now has a server part and a worker part.
 - Images in the context field, pasted or dropped.
 - "None of these, see context" on every question with choices.
@@ -17,3 +17,9 @@
 - "Send text" on tasks: a question or note to the agent, while the task stays open.
 - Snooze on every Inbox item, and a "Snoozed" tab that shows what is snoozed and when it is back.
 - Snooze times that are vague on purpose: later today, tomorrow, next week and next month, spread out so that not everything is back at once.
+- A number on every Inbox item, at the end of its title, from the count the tasks already had. Agents read it in the tool's result.
+- Agents can update an open task: it keeps its number, says "Updated" and links to the version before it.
+- In the Inbox, the icon stands centred beside the session and project names.
+- Beside the "Urgent" label, the reason shows without its "Urgent: ".
+- English dates name the day before the month.
+- A line between the filters and the first item in every tab.

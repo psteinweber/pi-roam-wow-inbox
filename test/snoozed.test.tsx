@@ -138,7 +138,7 @@ it("snoozes a question beside Decline, never past its expiry, and says until whe
 		name: "Later today back 12:30 to 14:00",
 	});
 	assert.ok(page.screen.queryByRole("menuitem", { name: /^Next/ }) === null, "expired by then");
-	await page.screen.findByText("At most until Fri, Dec 25, 10:14");
+	await page.screen.findByText("At most until Fri, 25 Dec, 10:14");
 	await page.user.click(await page.screen.findByRole("menuitem", { name: "Tomorrow back in the morning" }));
 	await page.screen.findByText(/^Back /);
 	assert.deepEqual(written(), [request]);

@@ -27,23 +27,23 @@ const written = () =>
 
 afterEach(() => mock.timers.reset());
 
-it("shows the number, the title, what it is about and the steps, in that order", async () => {
+it("shows the title, the number, what it is about and the steps, in that order", async () => {
 	await task({ input: { ...INPUT, due: "2030-01-31" } });
 	await page.screen.findByRole("link", { name: "the registrar" });
 	const text = document.body.textContent ?? "";
-	const places = ["#12", "Renew the domain", "runs out on Friday", "Only you have the login.", "Press Renew", "Due "];
+	const places = ["Renew the domain", "#12", "runs out on Friday", "Only you have the login.", "Press Renew", "Due "];
 	const found = places.map((each) => text.lastIndexOf(each));
 	assert.ok(!found.includes(-1), `all there: ${found}`);
 	assert.deepEqual(
 		found,
 		found.toSorted((a, b) => a - b),
 	);
-	assert.match(text, /Jan 31/);
+	assert.match(text, /Due Thu, 31 Jan/);
 });
 
 for (const [name, answer, says] of [
 	["Done", { to: "answer", text: '{"did":"done"}' }, /pressed "Done"[\s\S]*Carry on/],
-	["I won't do this", { to: "decline", text: "" }, /pressed "I won't do this"[\s\S]*Don't send it again/],
+	["Decline", { to: "decline", text: "" }, /pressed "Decline"[\s\S]*Don't send it again/],
 ] as const)
 	it(`tells the agent, then closes the task: ${name}, with and without words`, async () => {
 		const { sent } = await task();
@@ -224,7 +224,7 @@ it("offers the text alone only once there is some, sends it, and leaves the task
 	);
 	assert.match(
 		sent[0]?.text ?? "",
-		/question or note from the user on the open task[\s\S]*Task: #12 Renew the domain[\s\S]*From the user: Which card\?$/,
+		/question or note from the user on the open task[\s\S]*wow__inbox__tasks__update: it keeps its number[\s\S]*withdraw it with pi__things__workspace__withdraw[\s\S]*Task: #12 Renew the domain[\s\S]*From the user: Which card\?$/,
 	);
 	assert.equal((field as HTMLTextAreaElement).value, "");
 	assert.ok(page.screen.queryByRole("button", { name: "Send text" }) === null);
@@ -263,7 +263,10 @@ it("asks the first agent about a task that was given on, with an image alone", a
 	await page.user.click(await button("Send text"));
 	await page.screen.findByText(/^Sent\./);
 	assert.deepEqual(server.uploaded, ["shot.png"]);
-	assert.match(sent[0]?.text ?? "", /open task[\s\S]*Images from the user: @shot\.png$/);
+	assert.match(
+		sent[0]?.text ?? "",
+		/open task[\s\S]*so you can't change or withdraw it[\s\S]*Images from the user: @shot\.png$/,
+	);
 	assert.equal(sent.length, 1);
 });
 

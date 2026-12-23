@@ -1,0 +1,28 @@
+/*
+ * The icon, session and project of an Inbox row and of the opened item. Pi Roam puts the icon on the first line, so that it
+ * stands too high beside two. Here it is centred on both lines. With one line Pi Roam's own centring is right.
+ *
+ * All of it hangs on Pi Roam's attributes and on the second line being there. If an update changes either, nothing here
+ * applies and it looks as Pi Roam draws it. An attribute twice only makes a rule win over Pi Roam's.
+ */
+[data-coding-inbox-item][data-coding-inbox-item]
+	:has(> [data-coding-inbox-workspace])
+	> :first-child:not(:has([data-coding-inbox-title])),
+[data-coding-inbox-detail][data-coding-inbox-detail]
+	:has(> [data-coding-inbox-subtitle])
+	> :first-child:not(:has([data-coding-inbox-title])) {
+	grid-row: 1 / span 2;
+	align-self: center;
+	margin-block: 0;
+}
+
+/* Pi Roam keeps room above the first line for an icon that rises over it. This one doesn't. */
+[data-coding-inbox-item][data-coding-inbox-item][data-coding-inbox-item] :has(> * > [data-coding-inbox-workspace]),
+[data-coding-inbox-detail][data-coding-inbox-detail][data-coding-inbox-detail] :has(> [data-coding-inbox-subtitle]) {
+	padding-block-start: 0;
+}
+
+/* On a phone "Open in session" is a button, taller than its line: it must not push the two lines apart. */
+[data-coding-inbox-detail] [data-coding-inbox-subtitle] > a {
+	margin-block: calc(-1 * var(--semantic-dimension-space-padding-x-small));
+}

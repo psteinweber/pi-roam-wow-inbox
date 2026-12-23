@@ -1,0 +1,10 @@
+.number,
+[data-wow-inbox-number]::after {
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+/* On a title Pi Roam draws, which the plugin adds no element to. */
+[data-wow-inbox-number]::after {
+	content: " " attr(data-wow-inbox-number);
+}

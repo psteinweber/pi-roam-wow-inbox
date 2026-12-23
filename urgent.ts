@@ -6,3 +6,8 @@ const URGENT_PREFIX = "Urgent: ";
 export function isUrgent(why: string): boolean {
 	return why.startsWith(URGENT_PREFIX);
 }
+
+/** `why` as shown beside the "Urgent" label, which says the prefix already. */
+export function besideLabel(why: string): string {
+	return isUrgent(why) ? why.slice(URGENT_PREFIX.length) : why;
+}

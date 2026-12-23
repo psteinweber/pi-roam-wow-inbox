@@ -36,7 +36,7 @@ it("puts an agent's task in the Inbox at once, with a number of its own", async 
 	assert.match(text, /"number":\s*1\b/);
 	const [row] = await inbox(w, await owner(w.t, context));
 	assert.equal(row?.type, Task.name);
-	assert.equal(row?.description, "#1 Renew the domain");
+	assert.equal(row?.description, "Renew the domain #1");
 	assert.equal(row?.why, "Only you have the login.");
 	const days = ((row?.expiresAt ?? 0) - (row?.raisedAt ?? 0)) / 86_400_000;
 	assert.equal(days, 90);
@@ -169,7 +169,7 @@ it("gives a task on, twice, under one number, and tells the first agent how it e
 	await give(boss, row.request, ann.person, "You have the card.");
 	const [hers, ...more] = await waiting(ann);
 	assert.deepEqual(more, []);
-	assert.equal(hers?.description, "#1 Renew the domain");
+	assert.equal(hers?.description, "Renew the domain #1");
 	const { given, ...input } = hers?.input as TaskInput;
 	assert.deepEqual(input, row.input);
 	assert.equal(given?.note, "You have the card.");
@@ -215,7 +215,7 @@ it("loses and doubles nothing when the server stops at any point of a handover",
 	w.t = await w.t.restart(context);
 	assert.equal((await inbox(w, ann)).length, 1);
 	await settle(w, ann, hers[0]!.request, undefined);
-	const texts = await heard(w, asking, (all) => all.some((text) => text.includes("Ann won't do it")));
+	const texts = await heard(w, asking, (all) => all.some((text) => text.includes('Ann pressed "Decline"')));
 	assert.equal(texts.filter((text) => text.includes("Update on a task")).length, 1);
 });
 
@@ -309,7 +309,7 @@ it("keeps open and closed tasks of the version before `handed`", async () => {
 	w.t = await w.t.restart(context);
 	assert.deepEqual(
 		(await inbox(w, boss)).map(({ description }) => description),
-		["#2 Pay the invoice"],
+		["Pay the invoice #2"],
 	);
 	const closed = await as(w, boss, async (ctx) =>
 		(await ctx.get(Request, { request: older!.request })).read!({}, ctx),

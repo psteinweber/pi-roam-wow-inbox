@@ -91,6 +91,7 @@ it("labels an urgent question above its title, in the card and in the full view"
 	page.render(<FullView />);
 	await waitFor(() => assert.equal(page.screen.getByRole("heading").textContent, "UrgentDeploy now?"));
 	assert.equal(page.screen.getAllByText("Urgent").length, 1);
+	assert.equal(document.querySelector("[data-wow-inbox-reason]")?.textContent, "Payments stopped.");
 });
 
 it("shows no label on a normal question", async () => {
@@ -128,12 +129,10 @@ it("says what is missing in the full view, and sends nothing", async () => {
 
 it("labels an urgent question beside the time of its Inbox row", async () => {
 	await card({ choices: ["Yes", "No"] });
-	const row = (why: string) => (
+	const row = (why: string, place = true) => (
 		<ul>
 			<li data-coding-inbox-item="r1">
-				<div data-testid="actions">
-					<time>4m</time>
-				</div>
+				<div data-testid="actions">{place && <time>4m</time>}</div>
 				<button type="button">
 					<QuestionTitle input={{ question: "Deploy now?" }} />
 					<span data-coding-inbox-reason="">{why}</span>
@@ -144,6 +143,11 @@ it("labels an urgent question beside the time of its Inbox row", async () => {
 	page.render(row("Urgent: Payments stopped."));
 	const label = await page.screen.findByText("Urgent");
 	assert.ok(page.screen.getByTestId("actions").contains(label), "beside the time");
+	await page.screen.findByText("Payments stopped.");
+	assert.equal(document.querySelector("[data-coding-inbox-reason]")?.textContent, "Urgent: Payments stopped.");
+	page.render(<section>{row("Urgent: Payments stopped.", false)}</section>);
+	await waitFor(() => assert.ok(page.screen.queryByText("Urgent") === null, "no place for a label"));
+	assert.ok(page.screen.queryByText("Payments stopped.") === null, "the prefix stays without the label");
 	page.render(<div>{row("It can wait.")}</div>);
 	await waitFor(() => assert.ok(page.screen.queryByText("Urgent") === null, "no label"));
 });

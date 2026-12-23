@@ -8,6 +8,15 @@
 	margin-block-start: var(--semantic-dimension-space-gap-small);
 }
 
+/* The number at the title's end stands on the line of its last words, however many lines there are. */
+.title > .line:has(+ .end) {
+	display: inline;
+}
+
+.title > :has(+ .line + .end) {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
 /* The plain reason stays in the page, unseen, while the formatted one follows it. */
 p:has(~ .reason),
 [data-coding-inbox-reason]:has(~ .plainReason) {

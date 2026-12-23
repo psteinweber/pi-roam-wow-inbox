@@ -1,4 +1,4 @@
-// The agents' tool that gives a person a task. It answers at once; the person's words come later as a message.
+// The agents' tools that give a person a task and update it. They answer at once; the person's words come later as a message.
 
 import {
 	agentTool,
@@ -7,21 +7,44 @@ import {
 	epochNow,
 	int,
 	invalid,
+	isChordError,
+	nul,
 	obj,
 	oneOf,
 	opt,
 	PersonId,
 	type RequestId,
+	type Static,
+	sleep,
 	str,
+	union,
 	Workspace,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
+import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { chord, raiseAsAgents } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool } from "@earendil-works/pi-roam/v1/worker/harness";
-import { DAY_MS, TASK_DAYS, Task, TaskNumbers, TaskToolsKind } from "./own.ts";
+import {
+	DAY_MS,
+	SEND_TASK,
+	TASK_DAYS,
+	Task,
+	type TaskChanges,
+	TaskId,
+	TaskNumbers,
+	TaskUpdates,
+	UPDATE_TASK,
+} from "./own.ts";
 
 const ASK = agentTool(Workspace.name, "ask");
 
-export const TOOLS_DESCRIPTION = "Tasks for people: give a person something only they can do; it waits in their Inbox.";
+export const TOOLS_DESCRIPTION =
+	"Tasks for people: give a person something only they can do, and update it; it waits in their Inbox.";
+
+/** The longest the answer waits until the task's words are kept for an update. */
+const KEEP_MS = 5_000;
+
+const UPDATE_TRIES = 5;
 
 const CONTEXT_HELP =
 	"What this is about, what has happened so far, and what waits on it. Write 2 to 4 short sentences for someone who " +
@@ -36,13 +59,13 @@ const Sent = obj({
 
 export function taskTool() {
 	return defineTool({
-		name: agentTool(TaskToolsKind.name, "send"),
+		name: SEND_TASK,
 		description:
 			"Gives a person a task in their Inbox: something they must do themselves, such as an approval in another tool, a " +
 			`purchase or a phone call. If a person must decide or tell you something, ask a question with ${ASK} instead. ` +
 			"Do what you can do yourself. One task per call. Answers `{ request, status, number }` at once: carry on with " +
 			"other work, don't wait. What the person did comes to this conversation as a message. People know the task as " +
-			`#<number>. ${agentTool(Workspace.name, "withdraw")} takes one back. Everyone in the session can read it: no ` +
+			`#<number>. ${UPDATE_TASK} changes one, ${agentTool(Workspace.name, "withdraw")} takes one back. Everyone in the session can read it: no ` +
 			"passwords or keys.",
 		parameters: obj({
 			title: described(
@@ -82,7 +105,74 @@ export function taskTool() {
 				{ input, why: why.trim(), ...(to === undefined ? {} : { to }) },
 				context,
 			);
+			// Only for a later update, which can also learn it from the person's page: the task is out either way.
+			await chord(
+				async (ctx) =>
+					(await ctx.get(TaskUpdates, {})).sent(
+						{ request: receipt.request, input, why: why.trim(), ...(to === undefined ? {} : { to }) },
+						ctx,
+					),
+				withAbortSignal(AbortSignal.timeout(KEEP_MS), context),
+			).catch(() => {});
 			return answered({ ...receipt, number });
+		},
+	});
+}
+
+export function updateTool() {
+	return defineTool({
+		name: UPDATE_TASK,
+		description:
+			"Changes an open task this session sent, for example after the person wrote about it: they see the new text under " +
+			"the same number, marked as updated, and nobody is alerted again. Give only the fields that change, each as its " +
+			"whole new text; the others stay. Answers `{ request, number }`: the task has a new request id from now on. A status update " +
+			"`closed` for the old id follows and only confirms it, so ignore it. A task that is settled, or was given or handed to " +
+			`someone else, can't be changed. If the task is no longer needed, use ${agentTool(Workspace.name, "withdraw")}.`,
+		parameters: obj({
+			request: described(TaskId, "The task's request id."),
+			title: opt(described(str({ max: 200 }), "What to do, as a short instruction.")),
+			context: opt(described(str({ max: 2_000 }), CONTEXT_HELP)),
+			steps: opt(described(str({ max: 8_000 }), "How to do it, click by click, in Markdown.")),
+			why: opt(described(str({ max: 1_000 }), "One sentence: why a person has to do it.")),
+			due: opt(described(union([str(), nul()]), "The day it must be done by, `YYYY-MM-DD`. `null` removes it.")),
+		}),
+		// No `status`: with one it would look like a new request to plugins that alert people about those.
+		structuredOutputSchema: obj({ request: str<RequestId>(), number: int() }),
+		// Safe to run again after a restart: the server takes one call once, and it must not stop halfway.
+		replay: "safe",
+		execute: async ({ request, title, context: about, steps, why, due }, api, context) => {
+			const texts = { title, context: about, steps, why };
+			const changes: { -readonly [Key in keyof Static<typeof TaskChanges>]: Static<typeof TaskChanges>[Key] } = {};
+			for (const name of ["title", "context", "steps", "why"] as const) {
+				const text = texts[name]?.trim();
+				if (text === "") throw invalid("args", `\`${name}\` is empty. Leave it out to keep it.`);
+				if (text !== undefined) changes[name] = text;
+			}
+			if (due !== undefined) {
+				if (due !== null) checkDue(due);
+				changes.due = due;
+			}
+			const origin = { conversation: conversationKey(api.conversationId), toolCall: api.callId };
+			const once = () =>
+				chord(
+					async (ctx) =>
+						(await ctx.get(TaskUpdates, {})).update(
+							{ request, changes, origin, invocation: String(api.taskId) },
+							ctx,
+						),
+					context,
+				);
+			for (let left = UPDATE_TRIES; ; left--) {
+				try {
+					return answered(await once());
+				} catch (error) {
+					// The server stopped in the middle, perhaps between the new version and closing the old one: the same call
+					// goes on there. A refusal is an answer.
+					const refused = isChordError(error, "invalid") || isChordError(error, "forbidden");
+					if (refused || left <= 1 || context.abortSignal?.aborted) throw error;
+					await sleep(1_000, context);
+				}
+			}
 		},
 	});
 }

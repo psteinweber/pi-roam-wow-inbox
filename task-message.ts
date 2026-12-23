@@ -1,16 +1,16 @@
 // What the asking conversation gets when a person presses a button on a task. It arrives before Pi Roam's own status
 // update, which only says "resolved" or "declined", so it says everything.
 
-import { agentTool, type RequestOutcome, type SessionId } from "@earendil-works/pi-roam/v1";
+import { agentTool, type RequestOutcome, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
 import { MessagesKind } from "@earendil-works/pi-roam/v1/agent-to-agent";
-import type { TaskAnswer, TaskInput } from "./own.ts";
+import { type TaskAnswer, type TaskInput, UPDATE_TASK } from "./own.ts";
 
 export type TaskPress = "done" | "declined" | "back";
 
 const PRESSED: Readonly<Record<TaskPress, string>> = {
 	done: 'The user pressed "Done" on the task below: they did it. Carry on with what waited for it.',
 	declined:
-		"The user pressed \"I won't do this\" on the task below. It isn't done and they won't do it. Don't send it again. " +
+		"The user pressed \"Decline\" on the task below. It isn't done and they won't do it. Don't send it again. " +
 		"Find another way, or leave out what depended on it.",
 	back:
 		"The user handed the task below back to you. It isn't done. Do it yourself if you can " +
@@ -64,7 +64,7 @@ export function givenNotice(
 			: did === "back"
 				? `${to} handed it back: the task isn't done and is back with you.`
 				: did === "declined"
-					? `${to} won't do it. The task isn't done. Don't send it to them again.`
+					? `${to} pressed "Decline": the task isn't done, and they won't do it. Don't send it to them again.`
 					: did === "expired"
 						? `${to} didn't settle it in time. The task isn't done and has expired.`
 						: did === "handed"
@@ -77,6 +77,7 @@ export function givenNotice(
 }
 
 const SEND = agentTool(MessagesKind.name, "send");
+const WITHDRAW = agentTool(Workspace.name, "withdraw");
 const session = (id: SessionId | undefined) => (id === undefined ? "" : ` (session id ${id})`);
 
 type Named = { readonly session: SessionId; readonly name: string };
@@ -129,16 +130,21 @@ export function handedMessage(
 	].join("\n\n");
 }
 
-/** Only words, on a task that stays as it is. */
+/** Only words, on a task that stays open. One that was `given` on is out of the agent's reach. */
 export function askMessage(
-	{ number, title }: { readonly number: number; readonly title: string },
+	{ number, title, given }: Pick<TaskInput, "number" | "title" | "given">,
 	request: string,
 	words: string,
 ): string {
 	return [
-		"This is a question or note from the user on the open task below. The task isn't done, and it stays open as it is. " +
-			"Answer it here. Don't send a new task for it, unless the task itself has to change: then withdraw this one and " +
-			"send a new one.",
+		"This is a question or note from the user on the open task below. The task isn't done, and it stays open. " +
+			"Answer them here. " +
+			(given === undefined
+				? "If what they wrote changes what the task says or how to do it, also update the task with " +
+					`${UPDATE_TASK}: it keeps its number. If it is only a question that changes nothing, leave the task, but ` +
+					"put an answer that helps with doing it into the task too. If the task is no longer needed, withdraw it " +
+					`with ${WITHDRAW}. Don't send a new task for it.`
+				: "The task was given to them by someone else, so you can't change or withdraw it. Don't send a new task for it."),
 		`Task: #${number} ${title}\nRequest id: ${request}`,
 		...(words.trim() === "" ? [] : [`From the user: ${words.trim()}`]),
 	].join("\n\n");

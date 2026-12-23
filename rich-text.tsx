@@ -3,27 +3,44 @@
 
 import { Markdown, type MarkdownComponents } from "@earendil-works/elanor-markdown/react";
 import { createPortal } from "@earendil-works/pi-roam/v1/web";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import styles from "./rich-text.module.css";
+
+/** What follows a title's last words, on their line. */
+const TitleEnd = createContext<ReactNode>(null);
+const End = () => {
+	const end = useContext(TitleEnd);
+	return end === null ? null : <span className={styles.end}>{end}</span>;
+};
 
 /** Inside a heading: its font, and no heading or paragraph elements. */
 const IN_HEADING: Partial<MarkdownComponents> = {
-	root: ({ children }) => <span className={styles.title}>{children}</span>,
+	root: ({ children }) => (
+		<span className={styles.title}>
+			{children}
+			<End />
+		</span>
+	),
 	paragraph: ({ children }) => <span className={styles.line}>{children}</span>,
 	heading: ({ children }) => <span className={styles.line}>{children}</span>,
 };
 
-export function TitleText({ text }: { readonly text: string }) {
-	return <Markdown breaks components={IN_HEADING} text={text} />;
+export function TitleText({ text, end }: { readonly text: string; readonly end: ReactNode }) {
+	return (
+		<TitleEnd value={end}>
+			<Markdown breaks components={IN_HEADING} text={text} />
+		</TitleEnd>
+	);
 }
 
 /**
  * A request's reason in Markdown, in place of Pi Roam's plain one below `heading`. It is added after the plain one, which
- * `rich-text.module.css` hides only while this is there.
+ * `rich-text.module.css` hides only while this is there. `plain` is Pi Roam's, `text` what to show for it.
  */
-export function Reason({ heading, text }: { readonly heading: Element | null; readonly text: string }) {
+export function Reason(props: { readonly heading: Element | null; readonly plain: string; readonly text: string }) {
+	const { heading, plain, text } = props;
 	return (
-		<ReasonPlace heading={heading} plain={text}>
+		<ReasonPlace heading={heading} plain={plain}>
 			<Markdown breaks text={text} />
 		</ReasonPlace>
 	);

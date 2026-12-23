@@ -12,6 +12,7 @@ import { InboxFilter } from "./inbox-filter.tsx";
 import { type Item, useItems } from "./inbox-items.ts";
 import { type InboxPage, useInboxPage } from "./inbox-page.ts";
 import { InboxRows } from "./inbox-rows.tsx";
+import "./inbox-source.module.css";
 import { InboxTabs } from "./inbox-tabs.tsx";
 import { useAsleep, useSnoozeCleanup } from "./snoozes.ts";
 

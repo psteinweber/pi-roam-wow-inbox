@@ -10,6 +10,12 @@
 	padding-inline: var(--semantic-dimension-space-padding-small);
 }
 
+/* Pi Roam's line above the first row goes with tabs, which draw their own. The filters stand between the two. */
+[data-coding-inbox-list][data-coding-inbox-list][data-coding-inbox-list]:has(> .filter)
+	> ul:first-child:has(> li:not([data-wow-inbox-hidden])) {
+	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+}
+
 li[data-wow-inbox-hidden] {
 	display: none;
 }

@@ -147,7 +147,7 @@ async function openTask(request: RequestId, ctx: Ctx<PiRoamPrincipal>) {
 }
 
 /** Everyone but `person` who may answer a task at `workspace`, by name. Server code's own read. */
-async function othersAt(workspace: WorkspaceId, person: PersonId, ctx: Ctx<PiRoamPrincipal>) {
+export async function othersAt(workspace: WorkspaceId, person: PersonId, ctx: Ctx<PiRoamPrincipal>) {
 	const things = await ctx.get(Things, {});
 	const people = await ctx.get(People, {});
 	// Anyone with a role anywhere, as a role may come down from above.

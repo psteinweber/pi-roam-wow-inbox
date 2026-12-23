@@ -57,6 +57,15 @@ function storeOf(host: object): Store {
 	return store;
 }
 
+/** Moves the images added to `from` to `to`, which has none. */
+export function moveImages(host: object, from: RequestId, to: RequestId): void {
+	const store = storeOf(host);
+	const images = store.of(from);
+	if (images.length === 0 || store.of(to).length > 0) return;
+	store.set(to, images);
+	store.set(from, NONE);
+}
+
 /** The images added while answering `request`; `add` answers whether it took every file. */
 export function useImages(request: RequestId) {
 	const store = storeOf(useHost());

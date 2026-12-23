@@ -1,5 +1,5 @@
 // The page part: the forms for questions and tasks, the note on other requests, the Inbox's "Snoozed" tab and filters, the
-// task tool's switch, and the texts.
+// numbers at the end of the titles, the task tool's switch, and the texts.
 //
 // The things plugin registers a form for questions too. Pi Roam keeps the first by plugin folder name and reports the
 // other; an installed plugin's folder name (`dir-…`, `git-…`, `npm-…`) sorts before `things`.
@@ -15,6 +15,7 @@ import { QuestionContextForm } from "./question-form.tsx";
 import { QuestionTitle } from "./question-title.tsx";
 import { TaskForm } from "./task-form.tsx";
 import { TaskTitle } from "./task-title.tsx";
+import { TitleNumbers } from "./title-numbers.tsx";
 
 export default defineFacet((_host, self) => {
 	requestForm(self, Question, QuestionContextForm, {
@@ -31,6 +32,7 @@ export default defineFacet((_host, self) => {
 	});
 	pageHold(self, InboxNote);
 	pageHold(self, InboxList);
+	pageHold(self, TitleNumbers);
 	switchesPage(self, TaskToolsKind, {
 		makeRow: CheckRow,
 		title: messages.message("toolsTitle"),

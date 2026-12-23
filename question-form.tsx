@@ -30,6 +30,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { contextMessage, noneMessage } from "./context-message.ts";
 import { useAttachReport, useImages } from "./images.tsx";
+import { useNumber } from "./item-numbers.ts";
 import { messages } from "./messages.ts";
 import { wowInboxPlugin } from "./plugin.ts";
 import styles from "./question-form.module.css";
@@ -38,7 +39,7 @@ import { Reason } from "./rich-text.tsx";
 import { sendOnKey } from "./send-key.ts";
 import { type SentMessage, useSendMessage } from "./send-message.ts";
 import { SnoozeMenu } from "./snooze-menu.tsx";
-import { isUrgent } from "./urgent.ts";
+import { besideLabel, isUrgent } from "./urgent.ts";
 import { UrgentLabel } from "./urgent-label.tsx";
 import { WordsField } from "./words-field.tsx";
 
@@ -77,7 +78,8 @@ export function QuestionContextForm(props: Props) {
 	const expiresAt = useRequest(request).shown?.expiresAt;
 	const errorId = useId();
 	const place = useRef<HTMLSpanElement>(null);
-	const labelSlot = useLabelSlot(place);
+	const labelSlot = useLabelSlot(place, request);
+	const number = useNumber(request);
 
 	useEffect(() => {
 		if (next === undefined || !canAnswer || pending) return;
@@ -90,6 +92,7 @@ export function QuestionContextForm(props: Props) {
 	if (!compact && !refreshing && status === "resolved" && mine) {
 		return (
 			<Stack align="stretch" gap="small">
+				<span hidden ref={place} />
 				<Separator />
 				<Text className={styles.label}>{t("answer")}</Text>
 				<Text className={styles.words}>{mine.text}</Text>
@@ -97,7 +100,7 @@ export function QuestionContextForm(props: Props) {
 		);
 	}
 	// The fields stay mounted during a refresh, so typing keeps its focus. Only the actions wait.
-	if (!canAnswer && !refreshing) return null;
+	if (!canAnswer && !refreshing) return <span hidden ref={place} />;
 
 	const choices = input.choices === undefined ? undefined : [...new Set(input.choices)];
 	const labels = choices && choiceLabels(choices);
@@ -139,7 +142,9 @@ export function QuestionContextForm(props: Props) {
 			void answer({ text });
 			return;
 		}
-		const message = none ? noneMessage(input.question, context) : contextMessage(input.question, text, context);
+		const message = none
+			? noneMessage(number, input.question, context)
+			: contextMessage(number, input.question, text, context);
 		const result = await sending.run((ctx) =>
 			sendContext(
 				{ message, images, uploads, last: draft.sent, keep: (sent) => setDraft((before) => ({ ...before, sent })) },
@@ -153,7 +158,11 @@ export function QuestionContextForm(props: Props) {
 	return (
 		<Form onFormSubmit={() => void submit()}>
 			<span hidden ref={place} />
-			<Reason heading={labelSlot?.closest("h1, h2, h3, h4") ?? null} text={props.why} />
+			<Reason
+				heading={labelSlot?.closest("h1, h2, h3, h4") ?? null}
+				plain={props.why}
+				text={besideLabel(props.why)}
+			/>
 			<Stack align="stretch" gap={compact ? "small" : "medium"}>
 				{isUrgent(props.why) &&
 					(labelSlot ? (

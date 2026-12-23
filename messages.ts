@@ -14,20 +14,32 @@ const WHEN: Intl.DateTimeFormatOptions = {
 };
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" };
 
-/** A calendar day (`2026-12-31`) in the reader's words, the same in every time zone. */
-const dayText = (day: string) => formatTime(`${day}T00:00:00Z`, DAY);
+const CLOCK = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+const DAY_AND_MONTH = { day: "numeric", month: "short" } as const;
+
+/** A calendar day (`2026-12-31`) as `formatTime` takes it with `DAY`, the same in every time zone. */
+const dayAt = (day: string) => `${day}T00:00:00Z`;
+
+/** English dates: day before month for every reader, also where the browser's English is American. */
+const english = {
+	day: (at: number | string, zone: { readonly timeZone?: string } = {}) => {
+		const part = (options: Intl.DateTimeFormatOptions) => formatTime(at, { ...options, ...zone });
+		return `${part({ weekday: "short" })}, ${part({ day: "numeric" })} ${part({ month: "short" })}`;
+	},
+	when: (at: number) => `${english.day(at)}, ${formatTime(at, CLOCK)}`,
+};
 
 /** The parts of a snooze's time, in the reader's words. */
 function whenOf(spans: readonly Span[]) {
 	const [first, last] = [spans[0]?.from ?? 0, spans.at(-1)?.to ?? 0];
-	const clock = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
 	return {
-		from: formatTime(first, clock),
-		to: formatTime(last, clock),
+		from: formatTime(first, CLOCK),
+		to: formatTime(last, CLOCK),
 		one: spans.map(({ from }) => formatTime(from, { weekday: "short" })),
 		first: new Date(first).getDate(),
 		last: new Date(last).getDate(),
 		month: formatTime(last, { month: "short" }),
+		lastDay: formatTime(last, DAY_AND_MONTH),
 	};
 }
 
@@ -36,7 +48,6 @@ export const messages = wowInboxPlugin.messages({
 		title: "Question",
 		task: "Task",
 		done: "Done",
-		wontDo: "I won't do this",
 		handOff: "Hand off to…",
 		handAgent: "The agent that asked",
 		backTo: (session: string) => `Back to ${session}`,
@@ -55,7 +66,8 @@ export const messages = wowInboxPlugin.messages({
 			`${session} has the task, but it couldn't be closed here. Try again: nothing is sent twice.`,
 		tryAgain: "Try again",
 		sendAlone: "Send text",
-		sentAlone: "Sent. The task is still open, and the answer comes in the session's chat.",
+		sentAlone:
+			"Sent. The task is still open. The answer comes in the session's chat, and the agent updates the task if something changes.",
 		aloneFailed: "Couldn't send it. Your text is still here. Try again.",
 		noteTooLong: "The note is too long to pass on: at most 4,000 characters.",
 		givenBy: (name: string, note: string) => (note === "" ? `From ${name}` : `From ${name}: ${note}`),
@@ -63,7 +75,12 @@ export const messages = wowInboxPlugin.messages({
 		taskFailed: "Couldn't tell the agent, so the task is still open. Try again.",
 		noAccess: "You can't write to this agent. Clear your note to close the task without it.",
 		taskNotClosed: "The agent was told, but the task couldn't be closed. Try again.",
-		due: (day: string) => `Due ${dayText(day)}`,
+		due: (day: string) => `Due ${english.day(dayAt(day), { timeZone: "UTC" })}`,
+		updated: "Updated",
+		previousVersion: "Previous version",
+		replaced: "Replaced",
+		replacedLong: "This is an earlier version of the task.",
+		currentVersion: "Open the current one",
 		settledDone: "Done.",
 		settledBack: "Back with the agent.",
 		settledGiven: (name: string) => `Given to ${name}.`,
@@ -81,11 +98,11 @@ export const messages = wowInboxPlugin.messages({
 			return first === last ? `back ${first} ${month}` : `back ${first} to ${last} ${month}`;
 		},
 		snoozeDate: "Pick a date",
-		snoozeDateRefused: (at: number) => `Pick a later day, up to ${formatTime(at, WHEN)}.`,
-		snoozeLimit: (at: number) => `At most until ${formatTime(at, WHEN)}`,
+		snoozeDateRefused: (at: number) => `Pick a later day, up to ${english.when(at)}.`,
+		snoozeLimit: (at: number) => `At most until ${english.when(at)}`,
 		snoozeFailed: "Couldn't snooze it. Try again.",
 		cancel: "Cancel",
-		backAt: (at: number) => `Back ${formatTime(at, WHEN)}`,
+		backAt: (at: number) => `Back ${english.when(at)}`,
 		bringBack: "Bring back now",
 		inboxTabs: "Inbox",
 		snoozed: "Snoozed",
@@ -93,7 +110,7 @@ export const messages = wowInboxPlugin.messages({
 		toolsTitle: "Tasks for people",
 		toolsNote: "Agents can give people tasks, which wait in their Inbox.",
 		toolsHidden: "Disabled here: agents here and below can't give people tasks.",
-		toolSend: "Give people tasks",
+		toolSend: "Give people tasks and update them",
 		urgent: "Urgent",
 		answer: "Your answer",
 		context: "Context (optional)",
@@ -133,7 +150,6 @@ export const messages = wowInboxPlugin.messages({
 		title: "Frage",
 		task: "Aufgabe",
 		done: "Erledigt",
-		wontDo: "Mache ich nicht",
 		handOff: "Übergeben an…",
 		handAgent: "Der Agent, der gefragt hat",
 		backTo: (session: string) => `Zurück an ${session}`,
@@ -152,7 +168,8 @@ export const messages = wowInboxPlugin.messages({
 			`${session} hat die Aufgabe, aber sie konnte hier nicht geschlossen werden. Versuche es erneut: Nichts wird doppelt gesendet.`,
 		tryAgain: "Erneut versuchen",
 		sendAlone: "Text senden",
-		sentAlone: "Gesendet. Die Aufgabe ist weiterhin offen, und die Antwort kommt im Chat der Session.",
+		sentAlone:
+			"Gesendet. Die Aufgabe ist weiterhin offen. Die Antwort kommt im Chat der Session, und der Agent aktualisiert die Aufgabe, wenn sich etwas ändert.",
 		aloneFailed: "Konnte nicht gesendet werden. Dein Text ist noch da. Versuche es erneut.",
 		noteTooLong: "Die Notiz ist zu lang zum Weitergeben: höchstens 4.000 Zeichen.",
 		givenBy: (name: string, note: string) => (note === "" ? `Von ${name}` : `Von ${name}: ${note}`),
@@ -161,7 +178,12 @@ export const messages = wowInboxPlugin.messages({
 		noAccess: "Du kannst diesem Agenten nicht schreiben. Lösch deine Notiz, um die Aufgabe ohne sie zu schließen.",
 		taskNotClosed:
 			"Der Agent wurde informiert, aber die Aufgabe konnte nicht geschlossen werden. Versuche es erneut.",
-		due: (day: string) => `Fällig am ${dayText(day)}`,
+		due: (day: string) => `Fällig am ${formatTime(dayAt(day), DAY)}`,
+		updated: "Aktualisiert",
+		previousVersion: "Vorherige Version",
+		replaced: "Ersetzt",
+		replacedLong: "Das ist eine frühere Version der Aufgabe.",
+		currentVersion: "Aktuelle öffnen",
 		settledDone: "Erledigt.",
 		settledBack: "Wieder beim Agenten.",
 		settledGiven: (name: string) => `An ${name} übergeben.`,
@@ -172,11 +194,11 @@ export const messages = wowInboxPlugin.messages({
 		snoozeNextWeek: "Nächste Woche",
 		snoozeNextMonth: "Nächsten Monat",
 		snoozeBack: (choice: SnoozeChoice, spans: readonly Span[]) => {
-			const { from, to, one, first, last, month } = whenOf(spans);
+			const { from, to, one, first, last, lastDay } = whenOf(spans);
 			if (choice === "today") return `${from} bis ${to}`;
 			if (choice === "tomorrow") return "am Morgen";
 			if (choice === "nextWeek") return one.join(" oder ");
-			return first === last ? `${first}. ${month}` : `${first}. bis ${last}. ${month}`;
+			return first === last ? lastDay : `${first}. bis ${lastDay}`;
 		},
 		snoozeDate: "Datum wählen",
 		snoozeDateRefused: (at: number) => `Wähle einen späteren Tag, höchstens ${formatTime(at, WHEN)}.`,
@@ -191,7 +213,7 @@ export const messages = wowInboxPlugin.messages({
 		toolsTitle: "Aufgaben für Personen",
 		toolsNote: "Agenten können Personen Aufgaben geben, die in deren Inbox warten.",
 		toolsHidden: "Hier deaktiviert: Agenten hier und darunter können Personen keine Aufgaben geben.",
-		toolSend: "Personen Aufgaben geben",
+		toolSend: "Personen Aufgaben geben und sie aktualisieren",
 		urgent: "Dringend",
 		answer: "Deine Antwort",
 		context: "Kontext (optional)",

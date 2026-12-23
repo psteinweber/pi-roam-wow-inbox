@@ -10,6 +10,7 @@ import { createPortal, plugin, useAction, useMessages, usePageSlot, useRequest }
 import { useEffect, useState } from "react";
 import { noteMessage } from "./context-message.ts";
 import { useAttachReport, useImages } from "./images.tsx";
+import { useNumber } from "./item-numbers.ts";
 import { messages } from "./messages.ts";
 import styles from "./note.module.css";
 import { Task } from "./own.ts";
@@ -60,6 +61,7 @@ function Note({ request, heading }: { readonly request: RequestId; readonly head
 	const [state, setState] = useState<"noteSent" | "noteFailed" | "imagesRefused">();
 	const sending = useAction();
 	const send = useSendMessage(request);
+	const number = useNumber(request);
 	// A question and a task have both in their own form.
 	if (!shown?.canAnswer || shown.type === Question.name || shown.type === Task.name) return null;
 	// Without the conversation there is nowhere to send a note.
@@ -70,7 +72,7 @@ function Note({ request, heading }: { readonly request: RequestId; readonly head
 	const submit = async () => {
 		if (empty || preparing) return;
 		setState(undefined);
-		const message = noteMessage(shown.description, shown.why, request, text);
+		const message = noteMessage(number, shown.description, shown.why, request, text);
 		const keep = (sent: SentMessage) => setNote((before) => ({ ...before, sent }));
 		const result = await sending.run((ctx) => send({ message, images, uploads, last: sent, keep }, ctx));
 		if (result.kind === "busy") return;
@@ -81,7 +83,7 @@ function Note({ request, heading }: { readonly request: RequestId; readonly head
 	};
 	return (
 		<div className={styles.note}>
-			<Reason heading={heading} text={shown.why} />
+			<Reason heading={heading} plain={shown.why} text={shown.why} />
 			<Stack align="stretch" gap="small">
 				{reachable && (
 					<>

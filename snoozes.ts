@@ -2,17 +2,21 @@
 
 import {
 	type Context,
+	type Ctx,
+	checkValue,
 	type EpochMs,
 	epochNow,
 	invalid,
 	isChordError,
+	type Principal,
 	Request,
 	type RequestId,
 } from "@earendil-works/pi-roam/v1";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { useAction, useHeld, useHost } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Snooze, Snoozes } from "./own.ts";
+import { NUMBERS_MAX, type Snooze, Snoozes, Task, type TaskInput, TaskVersions } from "./own.ts";
+import { latestReturn } from "./snooze-times.ts";
 
 const CURRENT = ["current"] as const;
 const NONE: readonly Snooze[] = [];
@@ -27,7 +31,7 @@ export function useSnoozes() {
 	return useMemo(() => {
 		// Another version: the server part is off or older, and would refuse a write.
 		if (held === undefined || current === undefined || current.version !== Snoozes.version)
-			return { snoozes: NONE, set: undefined, keep: undefined };
+			return { snoozes: NONE, set: undefined, write: undefined };
 		const snoozes: readonly Snooze[] = readPreferenceValue(Snoozes, current);
 		const write = (value: readonly Snooze[], ctx: Context) =>
 			held.plain.set({ version: Snoozes.version, value: [...value] }, ctx);
@@ -39,12 +43,7 @@ export function useSnoozes() {
 				if (until === undefined && others.length === snoozes.length) return;
 				await write(until === undefined ? others : [...others, { request, until }], ctx);
 			},
-			keep: async (requests: ReadonlySet<RequestId>, ctx: Context): Promise<void> => {
-				await write(
-					snoozes.filter((snooze) => requests.has(snooze.request)),
-					ctx,
-				);
-			},
+			write,
 		};
 	}, [held, current]);
 }
@@ -90,16 +89,17 @@ function useAhead(at: EpochMs | undefined): boolean {
 }
 
 /**
- * Forgets the snoozes of items that are closed or no longer the person's. `waiting` is what waits for the person: only a
+ * Forgets the snoozes of items that are closed or no longer the person's; one of a task that was updated goes on to its
+ * new version. `waiting` is what waits for the person: only a
  * snooze of something else is looked at, once for each reading of the Inbox.
  */
 export function useSnoozeCleanup(waiting: readonly { readonly request: string }[] | undefined): void {
 	const host = useHost();
-	const { snoozes, keep } = useSnoozes();
+	const { snoozes, write } = useSnoozes();
 	const { overlap } = useAction();
 	const looked = useRef<{ readonly at: unknown; readonly requests: Set<RequestId> }>(undefined);
 	useEffect(() => {
-		if (waiting === undefined || keep === undefined) return;
+		if (waiting === undefined || write === undefined) return;
 		if (looked.current?.at !== waiting) looked.current = { at: waiting, requests: new Set() };
 		const { requests } = looked.current;
 		const open = new Set(waiting.map(({ request }) => request));
@@ -120,7 +120,32 @@ export function useSnoozeCleanup(waiting: readonly { readonly request: string }[
 			);
 			const closed = new Set(missing.filter((_, at) => !still[at]).map(({ request }) => request));
 			if (closed.size === 0) return;
-			await keep(new Set(snoozes.map(({ request }) => request).filter((request) => !closed.has(request))), context);
+			const moved = await host.root((ctx) => movedOf([...closed], snoozes, ctx), context);
+			await write([...snoozes.filter(({ request }) => !closed.has(request)), ...moved], context);
 		});
-	}, [waiting, snoozes, keep, overlap, host]);
+	}, [waiting, snoozes, write, overlap, host]);
+}
+
+/** The snoozes of updated tasks among the `closed`, as their new versions take them over. */
+async function movedOf(
+	closed: readonly RequestId[],
+	snoozes: readonly Snooze[],
+	ctx: Ctx<Principal>,
+): Promise<readonly Snooze[]> {
+	const versions = await ctx.get(TaskVersions, {});
+	const moved: Snooze[] = [];
+	for (let from = 0; from < closed.length; from += NUMBERS_MAX) {
+		const found = await versions.of({ requests: closed.slice(from, from + NUMBERS_MAX) }, ctx);
+		for (const { request, current } of found) {
+			const until = snoozes.find((snooze) => snooze.request === request)?.until;
+			if (until === undefined || current === undefined) continue;
+			if ([...snoozes, ...moved].some((snooze) => snooze.request === current)) continue;
+			const view = await (await ctx.get(Request, { request: current })).read?.({}, ctx);
+			if (view === undefined || view.outcome !== null || checkValue(Task.input, view.input) !== undefined) continue;
+			// Checked just now: `checkValue` doesn't narrow. The update may have set an earlier day.
+			const latest = latestReturn(view.expiresAt, (view.input as TaskInput).due);
+			moved.push({ request: current, until: until < latest ? until : latest });
+		}
+	}
+	return moved;
 }

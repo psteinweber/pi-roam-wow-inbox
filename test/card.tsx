@@ -25,8 +25,8 @@ import { ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, type StandIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, RequestCard, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { type Attach, type AttacherProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect } from "react";
-import { type Snooze, Snoozes, TaskGiving } from "../own.ts";
+import { type ReactNode, useEffect } from "react";
+import { InboxNumbers, type Snooze, Snoozes, TaskGiving, type TaskVersion, TaskVersions } from "../own.ts";
 import wowInboxWeb from "../web.tsx";
 
 export const session = sessionOf(ids.workspace("s1"));
@@ -77,6 +77,9 @@ export async function card({
 	more = [],
 	history = false,
 	language,
+	numbers = {},
+	versions = [],
+	body,
 }: {
 	readonly choices?: string[];
 	readonly plugin?: boolean;
@@ -96,6 +99,12 @@ export async function card({
 	/** Whether a closed item is in History. */
 	readonly history?: boolean;
 	readonly language?: string;
+	/** The items' numbers, by request; `fails`, reading them fails. */
+	readonly numbers?: Readonly<Record<string, number>> | "fails";
+	/** The tasks that were updated or replaced. */
+	readonly versions?: readonly TaskVersion[];
+	/** Shown instead of the card. */
+	readonly body?: ReactNode;
 }) {
 	const sent: Sent[] = [];
 	const server = {
@@ -109,6 +118,7 @@ export async function card({
 		/** How the other session takes a message: `lost`, it arrives and the reply doesn't. */
 		other: "takes" as "takes" | "refuses" | "lost",
 		refuseAnswer: false,
+		versions,
 		/** The items closed meanwhile, by request; `changed` tells the page. */
 		closed: new Set<string>(),
 		changed: () => revision.set(`1:${++revisions}`),
@@ -157,7 +167,7 @@ export async function card({
 							(_params, _principal, _admitted, self) => ({
 								revision: revision.watch(self),
 								count: async () => waiting().length,
-								page: async () => ({ rows: history ? [closedRow] : [] }),
+								page: async ({ closed }) => ({ rows: closed ? (history ? [closedRow] : []) : waiting() }),
 								actionablePage: async ({ after, limit }) => {
 									const all = waiting();
 									const from = after === undefined ? 0 : all.findIndex((each) => each.request === after) + 1;
@@ -207,6 +217,32 @@ export async function card({
 							{ admit: () => constant(allow({ person: ANN })) },
 						),
 				},
+				{
+					serve: (host) =>
+						host.serve(
+							InboxNumbers,
+							() => ({
+								of: async ({ requests }) => {
+									if (numbers === "fails") throw new Error("no numbers");
+									return requests.flatMap((each) => {
+										const number = numbers[each];
+										return number === undefined ? [] : [{ request: each, number }];
+									});
+								},
+							}),
+							{ admit: () => constant(allow({})) },
+						),
+				},
+				{
+					serve: (host) =>
+						host.serve(
+							TaskVersions,
+							() => ({
+								of: async ({ requests }) => server.versions.filter(({ request }) => requests.includes(request)),
+							}),
+							{ admit: () => constant(allow({ person: ANN })) },
+						),
+				},
 				feed(
 					session,
 					(text, id) => {
@@ -248,7 +284,7 @@ export async function card({
 		},
 		context,
 	);
-	page.render(address === undefined ? <RequestCard at={at} request={request} /> : <App />);
+	page.render(body ?? (address === undefined ? <RequestCard at={at} request={request} /> : <App />));
 	return { sent, server };
 }
 
