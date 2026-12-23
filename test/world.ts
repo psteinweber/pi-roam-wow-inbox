@@ -41,9 +41,13 @@ export type World = {
 	close(): Promise<void>;
 };
 
-/** `before` changes the plugin's `own.ts` for this world, until `copy.refresh()`. */
-export async function world(before?: (own: string) => string): Promise<World> {
+/** `before` changes the plugin's `own.ts` for this world, and `prepare` its whole copy, until `copy.refresh()`. */
+export async function world(
+	before?: (own: string) => string,
+	prepare?: (copy: PluginCopy) => Promise<void>,
+): Promise<World> {
 	const copy = await pluginCopy(before);
+	await prepare?.(copy);
 	const t = await testServer({ plugins: [copy.dir, TEST_MODEL_PROVIDER] }, context);
 	const h = await testHarness(t, { plugins: [copy.dir] }, context);
 	const made: World = {

@@ -101,10 +101,18 @@ person has to do it, and refuses a task without them. A due date is optional.
 - A task handed to a session is only a message there: no Inbox item, no end date, and nothing checks that it gets done.
   The agent there is asked to report back with its own message tool, which Pi Roam may refuse, for example to a session
   that takes only replies. It then tells the people in its own session.
-- Pi Roam can't change a request, so an update sends a new one and closes the old one. For a moment both can show. Each
-  update starts Pi Roam's 90 days anew, but only within 90 days of the first version, so a task ends after 180 days at
-  the latest. A task sent to everyone in a session goes to whoever is in it at the update.
+- Pi Roam can't change a request, so an update sends a new one and closes the old one. For a moment both can show.
+  When a restart cuts an update off, both can stay until the session next updates, sends or withdraws a task. Then the
+  update is finished, or taken back if you settled either of them. The first version with updates kept no note of one
+  that was cut off, so in rare cases a task from then can stay open twice.
+- Each update starts Pi Roam's 90 days anew, but only within 90 days of the first version, so a task ends after 180 days
+  at the latest. A task sent to everyone in a session goes to whoever is in it at the update.
 - A task from before updates existed can be updated once someone it was sent to opened it.
+- When an agent updates the task you have open beside the Inbox list, Pi Roam opens the next item. The plugin blocks that
+  item and takes you back to your task, which takes no presses for about a second. With a slow server the next item
+  stays blocked until the answer comes, usually for up to 3 seconds and rarely about 5; another update meanwhile starts
+  the wait anew. If no answer comes in time, you stay there, with a link to your task once the server answers. You also
+  stay where you are if you press something else, type or go back meanwhile, or if an update of Pi Roam changes the page.
 - A snooze moves to the new version when you next open the Inbox.
 - An unfinished handover is remembered in the browser it was started in, not on your other devices.
 - Tasks need this version or a newer one from now on: an older one can't read their new answer.

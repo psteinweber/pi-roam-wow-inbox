@@ -2,7 +2,7 @@
 // link to the current one. A version the person may not read has no link.
 
 import { Link, Text } from "@earendil-works/elanor-react";
-import type { RequestId } from "@earendil-works/pi-roam/v1";
+import type { Ctx, Principal, RequestId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { homePath, plugin, slotOf, useAction, useHost, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect } from "react";
@@ -41,6 +41,26 @@ export function useReadVersions(requests: readonly string[], now?: unknown): voi
 	}, [key, now, host, overlap]);
 }
 
+/** The most versions before a task that are searched for what the person was writing. */
+const DRAFTS_BACK = 20;
+
+/** The nearest version before `request` for which `holds`, among the last ones the person may read. */
+export async function versionBefore(
+	request: RequestId,
+	holds: (request: RequestId) => boolean,
+	ctx: Ctx<Principal>,
+): Promise<RequestId | undefined> {
+	const versions = await ctx.get(TaskVersions, {});
+	let at = request;
+	for (let left = DRAFTS_BACK; left > 0; left--) {
+		const [version] = await versions.of({ requests: [at] }, ctx);
+		if (version?.previous === undefined) return undefined;
+		at = version.previous;
+		if (holds(at)) return at;
+	}
+	return undefined;
+}
+
 export function TaskLinks({ request }: { readonly request: RequestId }) {
 	const { t } = useMessages(messages);
 	const version = useVersion(request);
@@ -65,7 +85,7 @@ export function TaskLinks({ request }: { readonly request: RequestId }) {
 }
 
 /** A link to an item in the Inbox, open or closed. */
-function ItemLink({ request, children }: { readonly request: RequestId; readonly children: ReactNode }) {
+export function ItemLink({ request, children }: { readonly request: RequestId; readonly children: ReactNode }) {
 	const href = homePath(["~inbox", request], CodingApp);
 	return (
 		<>

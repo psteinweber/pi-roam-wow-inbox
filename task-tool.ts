@@ -46,6 +46,9 @@ const KEEP_MS = 5_000;
 
 const UPDATE_TRIES = 5;
 
+const NEW_ID =
+	"Use this request id from now on, also to withdraw the task. The old id is closed: withdrawing it leaves the task open.";
+
 const CONTEXT_HELP =
 	"What this is about, what has happened so far, and what waits on it. Write 2 to 4 short sentences for someone who " +
 	"hasn't followed this session, so that they can act without opening it.";
@@ -125,8 +128,8 @@ export function updateTool() {
 		description:
 			"Changes an open task this session sent, for example after the person wrote about it: they see the new text under " +
 			"the same number, marked as updated, and nobody is alerted again. Give only the fields that change, each as its " +
-			"whole new text; the others stay. Answers `{ request, number }`: the task has a new request id from now on. A status update " +
-			"`closed` for the old id follows and only confirms it, so ignore it. A task that is settled, or was given or handed to " +
+			"whole new text; the others stay. Answers `{ request, number, note }`: the task has a new request id from now on, and only " +
+			"that one updates or withdraws it. A status update `closed` for the old id follows and only confirms it, so ignore it. A task that is settled, or was given or handed to " +
 			`someone else, can't be changed. If the task is no longer needed, use ${agentTool(Workspace.name, "withdraw")}.`,
 		parameters: obj({
 			request: described(TaskId, "The task's request id."),
@@ -137,7 +140,7 @@ export function updateTool() {
 			due: opt(described(union([str(), nul()]), "The day it must be done by, `YYYY-MM-DD`. `null` removes it.")),
 		}),
 		// No `status`: with one it would look like a new request to plugins that alert people about those.
-		structuredOutputSchema: obj({ request: str<RequestId>(), number: int() }),
+		structuredOutputSchema: obj({ request: str<RequestId>(), number: int(), note: str() }),
 		// Safe to run again after a restart: the server takes one call once, and it must not stop halfway.
 		replay: "safe",
 		execute: async ({ request, title, context: about, steps, why, due }, api, context) => {
@@ -164,7 +167,7 @@ export function updateTool() {
 				);
 			for (let left = UPDATE_TRIES; ; left--) {
 				try {
-					return answered(await once());
+					return answered({ ...(await once()), note: NEW_ID });
 				} catch (error) {
 					// The server stopped in the middle, perhaps between the new version and closing the old one: the same call
 					// goes on there. A refusal is an answer.

@@ -169,7 +169,20 @@ export const TaskUpdates = wowInboxPlugin.remote("task-updates", {
 		/** Keeps what a task says, for a later update. */
 		sent: method(obj({ request: TaskId, input: Input, why: str(), to: opt(arr(PersonId)) })),
 		/** Replaces an open task by one with the same number; its new request. The same call twice updates once. */
-		update: method(TaskUpdate, obj({ request: str<RequestId>(), number: int() })),
+		update: method(TaskUpdate, NumberedItem),
+	},
+});
+
+/** Apart from `TaskUpdates`, whose version stays: a session's worker can still run this plugin's code from before. */
+export const TaskCurrent = wowInboxPlugin.remote("task-current", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ session: SessionId }),
+	state: {},
+	methods: {
+		/** The version that is still open after the session withdrew `request`, if any. */
+		after: method(obj({ request: TaskId }), union([NumberedItem, nul()])),
 	},
 });
 

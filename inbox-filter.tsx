@@ -13,6 +13,7 @@ import { ITEM, OWN_TABS } from "./inbox-page.ts";
 import { ITEM_TYPES, type ItemType } from "./item-types.ts";
 import { messages } from "./messages.ts";
 import { wowInboxPlugin } from "./plugin.ts";
+import { pressItself } from "./press.ts";
 import { projectsOf, shortNames } from "./projects.ts";
 
 /** On a row the filters or the tab chosen leave out. */
@@ -183,7 +184,7 @@ function useShownRows(props: {
 			if (!found || !missing || (!eager && shown > 0)) return;
 			// After a failed page the button says Retry: that one is the person's to press.
 			if (list.querySelector("[data-error-line]") === null)
-				list.querySelector<HTMLButtonElement>(":scope > ul ~ ul button:not([disabled])")?.click();
+				pressItself(list.querySelector<HTMLButtonElement>(":scope > ul ~ ul button:not([disabled])"));
 		};
 		apply();
 		// Rows only: the marks and the filter's own changes are no reason to look again.

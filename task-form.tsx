@@ -5,7 +5,7 @@
 // nowhere to send one: they can still press Done or decline, and the agent gets Pi Roam's own status update.
 
 import { Button, Notice, Stack, Text } from "@earendil-works/elanor-react";
-import { bool, checkValue, nul, obj, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import { bool, checkValue, nul, obj, type RequestId, SessionId, str, union } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	createPortal,
@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { NoAccess } from "./feed.ts";
 import { type Handing, handToSession, NotTaken, type SessionTarget } from "./hand-off.ts";
 import { HandOffButton, type HandTarget, type Receiver } from "./hand-picker.tsx";
-import { moveImages, useAttachReport, useImages } from "./images.tsx";
+import { hasImages, moveImages, useAttachReport, useImages } from "./images.tsx";
 import { messages } from "./messages.ts";
 import { NOTE_MAX, Task, type TaskAnswer, TaskGiving, type TaskInput } from "./own.ts";
 import { wowInboxPlugin } from "./plugin.ts";
@@ -33,7 +33,7 @@ import { SnoozeMenu } from "./snooze-menu.tsx";
 import { latestReturn } from "./snooze-times.ts";
 import { useSnooze } from "./snoozes.ts";
 import styles from "./task-form.module.css";
-import { TaskLinks, useReadVersions, useVersion } from "./task-links.tsx";
+import { TaskLinks, useReadVersions, useVersion, versionBefore } from "./task-links.tsx";
 import { askMessage, givenMessage, type TaskPress, taskMessage } from "./task-message.ts";
 import { besideLabel, isUrgent } from "./urgent.ts";
 import { UrgentLabel } from "./urgent-label.tsx";
@@ -89,6 +89,7 @@ export function TaskForm(props: Props) {
 	const forget = forgetting.overlap;
 	const host = useHost();
 	const { overlap: give, pending: passing } = useAction();
+	const { overlap } = useAction();
 	const text = useRef("");
 	useEffect(() => {
 		text.current = draft.text;
@@ -120,16 +121,20 @@ export function TaskForm(props: Props) {
 	useReadVersions([request], seen);
 	const previous = useVersion(request)?.previous;
 	useEffect(() => {
-		// What the person was writing when the agent updated the task goes on here.
+		// What the person was writing when the agent updated the task goes on here, also after several updates.
 		if (previous === undefined || !canAnswer) return;
-		const before = slotOf(host, Drafts, previous);
-		const { text } = before.read();
-		if (text !== "" && slotOf(host, Drafts, request).read().text === "") {
-			setDraft((draft) => ({ ...draft, text }));
-			before.remove();
-		}
-		moveImages(host, previous, request);
-	}, [previous, canAnswer, host, request, setDraft]);
+		const written = (of: RequestId) => slotOf(host, Drafts, of).read().text !== "" || hasImages(host, of);
+		void overlap((context) => host.root((ctx) => versionBefore(request, written, ctx), context)).then((found) => {
+			if (found.kind !== "done" || found.value === undefined) return;
+			const before = slotOf(host, Drafts, found.value);
+			const { text } = before.read();
+			if (text !== "" && slotOf(host, Drafts, request).read().text === "") {
+				setDraft((draft) => ({ ...draft, text }));
+				before.remove();
+			}
+			moveImages(host, found.value, request);
+		});
+	}, [previous, canAnswer, host, request, setDraft, overlap]);
 	useEffect(() => {
 		if (over && unfinished) slotOf(host, Handovers, request).remove();
 	}, [over, unfinished, host, request]);

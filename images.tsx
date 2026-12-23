@@ -57,6 +57,8 @@ function storeOf(host: object): Store {
 	return store;
 }
 
+export const hasImages = (host: object, request: RequestId): boolean => storeOf(host).of(request).length > 0;
+
 /** Moves the images added to `from` to `to`, which has none. */
 export function moveImages(host: object, from: RequestId, to: RequestId): void {
 	const store = storeOf(host);

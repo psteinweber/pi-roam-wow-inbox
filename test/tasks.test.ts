@@ -325,7 +325,7 @@ it("keeps open and closed tasks of the version before `handed`", async () => {
 function asBefore(own: string): string {
 	let before = own;
 	for (const [now, then] of [
-		["	version: 2,\n", "	version: 1,\n"],
+		["	// 2: `handed`.\n	version: 2,\n", "	version: 1,\n"],
 		[', "given", "handed")', ', "given")'],
 		["	session: opt(obj({ session: SessionId, name: str() })),\n", ""],
 		["	migrate: { input: (old) => old as TaskInput, answer: (old) => old as TaskAnswer },\n", ""],

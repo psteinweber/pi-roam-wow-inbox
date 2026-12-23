@@ -1,4 +1,5 @@
-// What the server keeps of each task to update it: its words, who it is for, and which task replaced it.
+// What the server keeps of each task to update it: its words, who it is for, which task replaced it, and the updates
+// under way. `task-update.ts` says how an update goes.
 //
 // Pi Roam lets neither a session nor a plugin's server part read what a request says, so the plugin keeps it: from the
 // tool that sends a task, and for one sent before that, from the first person who opens it, read as that person.
@@ -12,9 +13,8 @@ import {
 	checkValue,
 	constant,
 	deny,
-	EpochMs,
-	epochNow,
-	epochPlus,
+	type EpochMs,
+	eq,
 	type FacetHost,
 	int,
 	invalid,
@@ -23,43 +23,25 @@ import {
 	method,
 	nul,
 	obj,
-	opt,
-	PersonId,
+	type PersonId,
 	type PiRoamPrincipal,
+	query,
+	type Reference,
 	Request,
 	type RequestId,
 	type RequestView,
-	type SessionId,
+	reportError,
+	SessionId,
 	SessionRequests,
 	SessionRequestWrites,
-	type Static,
 	str,
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { othersAt } from "./giving.ts";
-import { DAY_MS, TASK_DAYS, Task, type TaskInput, type TaskUpdate, TaskUpdates, TaskVersions } from "./own.ts";
+import { Task, TaskCurrent, type TaskInput, TaskUpdates, TaskVersions } from "./own.ts";
 import { wowInboxPlugin } from "./plugin.ts";
-import { type Status, swapTask } from "./task-swap.ts";
+import { Audience, currentOf, finishAll, Intent, openAfter, type Rows, updateTask, Version } from "./task-update.ts";
 
-/** Who a task is for: the people named, everyone it was for by default, or not known. */
-const Audience = obj({ known: bool(), to: opt(arr(PersonId)) });
-/** What a task says; `null` when an older version of this plugin's schema can't be read. */
-const Words = union([Task.input, nul()]);
-
-const Version = obj({
-	request: str<RequestId>(),
-	words: Words,
-	why: str(),
-	audience: Audience,
-	/** When the first version was sent. */
-	firstAt: EpochMs,
-	/** The request it replaced, and the one that replaced it; `""` for none. */
-	previous: str(),
-	next: str(),
-	/** The tool call that made it by an update; `""` for one that was sent. */
-	call: str(),
-});
-type Version = Static<typeof Version>;
 /** A task that was sent, not updated. */
 const ALONE = { previous: "", next: "", call: "" };
 
@@ -79,17 +61,30 @@ const Versions = wowInboxPlugin.table("task-versions", {
 	key: ["request"],
 });
 
+const Intents = wowInboxPlugin.table("task-update-intents", {
+	version: 1,
+	columns: { request: str<RequestId>(), session: SessionId, intent: str() },
+	key: ["request"],
+	indexes: { by_session: ["session", "request"] },
+});
+
 /** Exported for the test of an update cut off halfway. */
 export const VersionStore = wowInboxPlugin.local("task-version-store", {
-	version: 1,
+	// 2: `intend`, `underWay` and `finish`.
+	version: 2,
 	params: {},
 	members: {
+		intend: method(Intent),
+		/** The session's updates that never finished. */
+		underWay: method(obj({ session: SessionId }), arr(Intent)),
+		finish: method(obj({ request: str<RequestId>() })),
 		of: method(obj({ request: str<RequestId>() }), union([Version, nul()])),
 		/** Keeps a task that isn't known yet; from the tool that `sent` it, also over what a page told. */
 		keep: method(obj({ version: Version, sent: bool() })),
 		/** Keeps `version` as the replacement of the task it names as `previous`. */
 		link: method(Version),
-		unlink: method(obj({ request: str<RequestId>(), next: str<RequestId>() })),
+		/** Forgets that a version followed `request`. */
+		unlinkAfter: method(obj({ request: str<RequestId>() })),
 	},
 });
 
@@ -98,7 +93,33 @@ const storedWords = (words: Version["words"]) => (words === null ? "" : JSON.str
 export function serveTaskVersions(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(VersionStore, (_params, self) => {
 		const versions = self.table(Versions);
+		const intents = self.table(Intents);
 		return {
+			intend: (intent, ctx) =>
+				self.tx(async (tx) => {
+					const { request, session } = intent;
+					tx.put(intents, { request, session, intent: JSON.stringify(intent) });
+					return null;
+				}, ctx),
+			underWay: ({ session }, ctx) =>
+				self.tx(async (tx) => {
+					const found: Intent[] = [];
+					// by_session.
+					const mine = query(Intents)
+						.where((row) => eq(row.session, session))
+						.orderBy((row) => row.request);
+					for await (const row of tx.rows(intents, mine)) {
+						const intent: unknown = JSON.parse(row.intent);
+						// Checked just now: `checkValue` doesn't narrow.
+						if (checkValue(Intent, intent) === undefined) found.push(intent as Intent);
+					}
+					return found;
+				}, ctx),
+			finish: ({ request }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(intents, { request });
+					return null;
+				}, ctx),
 			of: ({ request }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await tx.get(versions, { request });
@@ -121,46 +142,68 @@ export function serveTaskVersions(host: FacetHost<PiRoamPrincipal>): void {
 					tx.update(versions, { request: version.previous as RequestId }, { next: version.request });
 					return null;
 				}, ctx),
-			unlink: ({ request, next }, ctx) =>
+			unlinkAfter: ({ request }, ctx) =>
 				self.tx(async (tx) => {
-					if ((await tx.get(versions, { request }))?.next === next) tx.update(versions, { request }, { next: "" });
-					tx.delete(versions, { request: next });
+					tx.update(versions, { request }, { next: "" });
 					return null;
 				}, ctx),
 		};
 	});
+	/** What each session does with its updates, one after the other: two at once could leave two versions. */
+	const queues = new Map<SessionId, Promise<unknown>>();
+	const inTurn = <T>(session: SessionId, run: () => Promise<T>): Promise<T> => {
+		const done = (queues.get(session) ?? Promise.resolve()).then(run);
+		const ended: Promise<unknown> = done
+			.catch(() => {})
+			.then(() => {
+				if (queues.get(session) === ended) queues.delete(session);
+			});
+		queues.set(session, ended);
+		return done;
+	};
+	const workersOnly = (_params: object, principal: PiRoamPrincipal) =>
+		constant(
+			principal.kind === "worker"
+				? allow({ session: principal.session })
+				: deny("wow-inbox: a session's worker only"),
+		);
 	host.serve(
 		TaskUpdates,
 		(_params, _principal, { session }, self) => {
 			const store = self.get(VersionStore, {});
-			/** One update after the other in a session: two at once would leave two new versions. */
-			let last: Promise<unknown> = Promise.resolve();
 			return {
 				sent: async ({ request, input, why, to }, ctx) => {
+					const rows = await rowsOf(session, store, ctx);
 					const row = await (await ctx.get(SessionRequests, { session })).read({ request }, ctx);
-					if (row.type !== Task.name) throw notTask(request);
+					if (row.type !== Task.name) throw invalid("args", `${request} is no task.`);
 					const audience = { known: true, ...(to === undefined ? {} : { to }) };
 					await store.keep(
 						{ version: { request, words: input, why, audience, firstAt: row.raisedAt, ...ALONE }, sent: true },
 						ctx,
 					);
+					await inTurn(session, () => finishAll(rows));
 					return null;
 				},
-				update: (args, ctx) => {
-					const done = last.then(() => update(args, session, store, ctx));
-					last = done.catch(() => {});
-					return done;
+				update: async (args, ctx) => {
+					const rows = await rowsOf(session, store, ctx);
+					return inTurn(session, () => updateTask(args, rows));
 				},
 			};
 		},
-		{
-			admit: (_params, principal) =>
-				constant(
-					principal.kind === "worker"
-						? allow({ session: principal.session })
-						: deny("wow-inbox: a session's worker only"),
-				),
+		{ admit: workersOnly },
+	);
+	host.serve(
+		TaskCurrent,
+		(_params, _principal, { session }, self) => {
+			const store = self.get(VersionStore, {});
+			return {
+				after: async ({ request }, ctx) => {
+					const rows = await rowsOf(session, store, ctx);
+					return inTurn(session, () => openAfter(request, rows));
+				},
+			};
 		},
+		{ admit: workersOnly },
 	);
 	host.serve(
 		TaskVersions,
@@ -187,7 +230,9 @@ export function serveTaskVersions(host: FacetHost<PiRoamPrincipal>): void {
 							}
 							const previous = version.previous as RequestId | "";
 							const replaced = view.outcome?.kind === "closed" && version.next !== "";
-							const current = replaced ? await currentOf(version, store, ctx) : "";
+							const current = replaced
+								? await currentOf(version, (of) => store.of({ request: of as RequestId }, ctx))
+								: "";
 							const readable = async (other: RequestId | "") =>
 								other !== "" && (await readAs(other, ctx)) !== undefined ? other : undefined;
 							const [before, after] = await Promise.all([readable(previous), readable(current)]);
@@ -215,23 +260,48 @@ export function serveTaskVersions(host: FacetHost<PiRoamPrincipal>): void {
 	);
 }
 
-type Store = {
-	of(args: { readonly request: RequestId }, ctx: typeof BACKGROUND_CONTEXT): Promise<Version | null>;
-	link(args: Version, ctx: typeof BACKGROUND_CONTEXT): Promise<unknown>;
-	unlink(
-		args: { readonly request: RequestId; readonly next: RequestId },
-		ctx: typeof BACKGROUND_CONTEXT,
-	): Promise<unknown>;
-};
-
-/** The newest version after `version`. */
-async function currentOf(version: Version, store: Store, ctx: typeof BACKGROUND_CONTEXT): Promise<RequestId | ""> {
-	let current: RequestId | "" = "";
-	for (let next = version.next; next !== ""; ) {
-		current = next as RequestId;
-		next = (await store.of({ request: current }, ctx))?.next ?? "";
-	}
-	return current;
+/**
+ * The session's own requests and what is kept about them, held for one call. No step ends with that call, though: a Stop
+ * halfway must not leave two tasks.
+ */
+async function rowsOf(
+	session: SessionId,
+	store: Reference<typeof VersionStore>,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<Rows> {
+	const requests = await ctx.get(SessionRequests, { session });
+	const writes = await ctx.get(SessionRequestWrites, { session });
+	const steady = BACKGROUND_CONTEXT;
+	const read: Rows["read"] = (request) =>
+		requests.read({ request: request as RequestId }, steady).catch((error: unknown) => {
+			if (isChordError(error, "forbidden")) return undefined;
+			throw error;
+		});
+	return {
+		session,
+		read,
+		raise: async ({ words: input, why, origin, invocation, to }) => {
+			const raised = { type: Task.name, input, why, origin, invocation, ...(to === undefined ? {} : { to }) };
+			return (await writes.raise(raised, steady)).request;
+		},
+		withdraw: async (request) => {
+			try {
+				return (await writes.withdraw({ request }, steady)).status;
+			} catch (error) {
+				// Over by its date, which Pi Roam refuses to withdraw.
+				const now = (await read(request))?.status ?? "closed";
+				if (now === "open") throw error;
+				return now;
+			}
+		},
+		versionOf: (request) => store.of({ request: request as RequestId }, steady),
+		link: (version) => store.link(version, steady),
+		unlinkAfter: (request) => store.unlinkAfter({ request }, steady),
+		intend: (intent) => store.intend(intent, steady),
+		intents: () => store.underWay({ session }, steady),
+		finish: (request) => store.finish({ request }, steady),
+		report: (error) => reportError("wow-inbox: an update that was cut off is not finished yet", error, steady),
+	};
 }
 
 /** `request` as the calling person may read it. */
@@ -257,97 +327,4 @@ async function audienceOf(
 	const others = view.eligible === 1 ? [] : await othersAt(view.workspace, person, ctx);
 	const to = [person, ...others.map((other) => other.person)];
 	return to.length === view.eligible ? { known: true, to } : { known: false };
-}
-
-const notTask = (request: string) => invalid("args", `${request} is no task this session sent.`);
-
-async function update(
-	{ request, changes, origin, invocation }: TaskUpdate,
-	session: SessionId,
-	store: Store,
-	ctx: Ctx<PiRoamPrincipal>,
-) {
-	// All held before the first step, and no step ends with the call: a Stop halfway must not leave two tasks.
-	const requests = await ctx.get(SessionRequests, { session });
-	const writes = await ctx.get(SessionRequestWrites, { session });
-	const steady = BACKGROUND_CONTEXT;
-	const asked = await requests.read({ request }, ctx).catch((error: unknown) => {
-		throw isChordError(error, "forbidden") ? notTask(request) : error;
-	});
-	if (asked.type !== Task.name) throw notTask(request);
-	const call = `${origin.conversation}:${invocation}:${origin.toolCall}`;
-	const version = await store.of({ request }, ctx);
-	const next = version?.next ? await store.of({ request: version.next as RequestId }, ctx) : null;
-	if (asked.status !== "open") {
-		// This call again, after a restart: it had finished.
-		if (next?.call === call && next.words !== null) return { request: next.request, number: next.words.number };
-		const current = version === null ? "" : await currentOf(version, store, ctx);
-		throw invalid(
-			"args",
-			current === ""
-				? `The task is not open any more (${asked.status}), so it can't be updated. If it was given or handed to ` +
-						"someone else, it can't be changed from here."
-				: `The task was updated before. Its request id is now ${current}: use that one.`,
-		);
-	}
-	if (next !== null && next.call !== call) {
-		// An earlier update was cut off for good with both open: only one stays.
-		const how = (await writes.withdraw({ request: next.request }, steady)).status;
-		if (how !== "closed") {
-			await writes.withdraw({ request }, steady);
-			throw invalid("args", `The person settled the task meanwhile (${how}). It wasn't changed.`);
-		}
-		await store.unlink({ request, next: next.request }, steady);
-	}
-	const words = version?.words ?? null;
-	if (version === null || words === null)
-		throw invalid(
-			"args",
-			"What this task says isn't known here, as it is from before updates existed. It can be updated once the person opened it.",
-		);
-	if (words.given !== undefined)
-		throw invalid(
-			"args",
-			"The task was given to someone else, so it can't be changed. Answer in this conversation instead.",
-		);
-	if (!version.audience.known)
-		throw invalid(
-			"args",
-			"It isn't known who the task was sent to, as it is from before updates existed. Withdraw it and send a new one.",
-		);
-	if (epochNow() > epochPlus(version.firstAt, TASK_DAYS * DAY_MS))
-		throw invalid(
-			"args",
-			`The task was first sent more than ${TASK_DAYS} days ago, so it can't be updated any more. If it still matters, ` +
-				"withdraw it and send a new one.",
-		);
-	const { why = version.why, due, ...texts } = changes;
-	const { due: dueBefore, ...before } = words;
-	const dueNow = due === undefined ? dueBefore : (due ?? undefined);
-	const input: TaskInput = { ...before, ...texts, ...(dueNow === undefined ? {} : { due: dueNow }) };
-	const same = (["title", "context", "steps", "due"] as const).every((name) => input[name] === words[name]);
-	if (same && why === version.why) throw invalid("args", "The task says that already. Give the fields that change.");
-	const { to } = version.audience;
-	const swapped = await swapTask(request, {
-		raise: () =>
-			writes.raise({ type: Task.name, input, why, origin, invocation, ...(to === undefined ? {} : { to }) }, steady),
-		link: (made) =>
-			store.link(
-				{
-					request: made,
-					words: input,
-					why,
-					audience: version.audience,
-					firstAt: version.firstAt,
-					previous: request,
-					next: "",
-					call,
-				},
-				steady,
-			),
-		unlink: (made) => store.unlink({ request, next: made }, steady),
-		withdraw: async (each): Promise<Status> => (await writes.withdraw({ request: each }, steady)).status,
-		status: async (each): Promise<Status> => (await requests.read({ request: each }, steady)).status,
-	});
-	return { request: swapped, number: input.number };
 }

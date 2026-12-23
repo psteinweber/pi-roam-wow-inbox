@@ -119,6 +119,12 @@ export async function card({
 		other: "takes" as "takes" | "refuses" | "lost",
 		refuseAnswer: false,
 		versions,
+		/** Holds back what the server says of versions, while set. */
+		versionsHeld: undefined as Promise<void> | undefined,
+		versionsFail: false,
+		/** The same for the list, and the items it leaves out. */
+		listHeld: undefined as Promise<void> | undefined,
+		unlisted: new Set<string>(),
 		/** The items closed meanwhile, by request; `changed` tells the page. */
 		closed: new Set<string>(),
 		changed: () => revision.set(`1:${++revisions}`),
@@ -169,7 +175,8 @@ export async function card({
 								count: async () => waiting().length,
 								page: async ({ closed }) => ({ rows: closed ? (history ? [closedRow] : []) : waiting() }),
 								actionablePage: async ({ after, limit }) => {
-									const all = waiting();
+									await server.listHeld;
+									const all = waiting().filter((each) => !server.unlisted.has(each.request));
 									const from = after === undefined ? 0 : all.findIndex((each) => each.request === after) + 1;
 									const rows = all.slice(from, from + limit);
 									const last = rows.at(-1);
@@ -238,7 +245,11 @@ export async function card({
 						host.serve(
 							TaskVersions,
 							() => ({
-								of: async ({ requests }) => server.versions.filter(({ request }) => requests.includes(request)),
+								of: async ({ requests }) => {
+									await server.versionsHeld;
+									if (server.versionsFail) throw new Error("no versions");
+									return server.versions.filter(({ request }) => requests.includes(request));
+								},
 							}),
 							{ admit: () => constant(allow({ person: ANN })) },
 						),

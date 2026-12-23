@@ -7,6 +7,7 @@
 import { defineFacet, Question, Translations } from "@earendil-works/pi-roam/v1";
 import { ChatBubbleIcon, CheckRow, pageHold, requestForm, TaskAltIcon } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
+import { InboxJump } from "./inbox-jump.tsx";
 import { InboxList } from "./inbox-list.tsx";
 import { messages } from "./messages.ts";
 import { InboxNote } from "./note.tsx";
@@ -32,6 +33,7 @@ export default defineFacet((_host, self) => {
 	});
 	pageHold(self, InboxNote);
 	pageHold(self, InboxList);
+	pageHold(self, InboxJump);
 	pageHold(self, TitleNumbers);
 	switchesPage(self, TaskToolsKind, {
 		makeRow: CheckRow,

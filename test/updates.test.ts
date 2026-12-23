@@ -15,6 +15,7 @@ import { makeThing, Things } from "@earendil-works/pi-roam/v1/server";
 import { owner, person } from "@earendil-works/pi-roam/v1/testing";
 import { Task, type TaskAnswer, TaskGiving, type TaskInput, TaskToolsKind, TaskUpdates, TaskVersions } from "../own.ts";
 import { VersionStore } from "../task-versions.ts";
+import { goBack, HAS_BEFORE } from "./plugin-copy.ts";
 import { as, asWorker, inbox, script, send, type World, world } from "./world.ts";
 
 let w: World;
@@ -160,42 +161,156 @@ it("learns a task from before updates from the person's page, then updates it, a
 	assert.deepEqual((await only(boss)).input, { number: 7, title: "New", context: "Old", steps: "Old" });
 });
 
-it("leaves one task when an update was cut off for good, once the next one runs", async () => {
-	const boss = await owner(w.t, context);
-	await script(w, `return await ${send()};`);
-	const old = await only(boss);
-	await as(w, asWorker(w.h.session), async (ctx) => {
-		const { request } = await (await ctx.get(SessionRequestWrites, { session: w.h.session })).raise(
-			{
-				type: Task.name,
-				input: { ...old.input, title: "Cut off" },
-				why: old.why,
-				origin: { conversation: "1", toolCall: "cut" },
-				invocation: "898",
-			},
-			ctx,
-		);
+/** An update of `old`, cut off after it raised the new version, or after it also linked it. Its call is `updateAs`' own. */
+async function cutOff(old: Awaited<ReturnType<typeof only>>, stopped: "raised" | "linked") {
+	const { session } = w.h;
+	const words = { ...old.input, title: "Cut off" };
+	const call = { origin: { conversation: "1" as ConversationKey, toolCall: "call" }, invocation: "900" };
+	const { why } = old;
+	await w.t.host.root(
+		async (ctx) =>
+			(await ctx.get(VersionStore, {})).intend({ request: old.request, session, words, why, ...call }, ctx),
+		context,
+	);
+	const { request } = await as(w, asWorker(session), async (ctx) =>
+		(await ctx.get(SessionRequestWrites, { session })).raise({ type: Task.name, input: words, why, ...call }, ctx),
+	);
+	const version = { request, words, why, audience: { known: true }, firstAt: old.raisedAt };
+	if (stopped === "linked")
 		await w.t.host.root(
-			async (own) =>
-				(await own.get(VersionStore, {})).link(
-					{
-						request,
-						words: { ...old.input, title: "Cut off" },
-						why: old.why,
-						audience: { known: true },
-						firstAt: old.raisedAt,
-						previous: old.request,
-						next: "",
-						call: "1:898:cut",
-					},
-					own,
+			async (ctx) =>
+				(await ctx.get(VersionStore, {})).link(
+					{ ...version, previous: old.request, next: "", call: "1:900:call" },
+					ctx,
 				),
 			context,
 		);
+	return request;
+}
+
+/** The owner, and a task just sent to them. */
+async function sent() {
+	const boss = await owner(w.t, context);
+	await script(w, `return await ${send()};`);
+	return { boss, old: await only(boss) };
+}
+
+for (const stopped of ["raised", "linked"] as const) {
+	it(`leaves one task when an update was cut off once it ${stopped}, and another one follows`, async () => {
+		const { boss, old } = await sent();
+		await cutOff(old, stopped);
+		assert.equal((await inbox(w, boss)).length, 2);
+		// The one that was cut off is finished first, so the old id is no longer the task's.
+		const me = asWorker(w.h.session);
+		await assert.rejects(updateAs(me, old.request, { title: "Renew it" }, "901"), /updated before/);
+		const now = await only(boss);
+		assert.equal(now.input.title, "Cut off");
+		await updateAs(me, now.request, { title: "Renew it" }, "902");
+		assert.equal((await only(boss)).input.title, "Renew it");
 	});
+
+	it(`goes on with the same call when it was cut off once it ${stopped}`, async () => {
+		const { boss, old } = await sent();
+		const next = await cutOff(old, stopped);
+		const done = await updateAs(asWorker(w.h.session), old.request, { title: "Cut off" });
+		assert.deepEqual(done, { request: next, number: 1 });
+		assert.equal((await only(boss)).request, next);
+	});
+
+	for (const press of ["Done", "Decline"] as const)
+		it(`takes the new version back after ${press} on the old one, when it was cut off once it ${stopped}`, async () => {
+			const { boss, old } = await sent();
+			await cutOff(old, stopped);
+			if (press === "Done") await settle(boss, old.request, { did: "done" });
+			else
+				await as(w, boss, async (ctx) =>
+					withTicks(await ctx.get(Request, { request: old.request }), "respond")!.decline({}, ctx),
+				);
+			await assert.rejects(
+				updateAs(asWorker(w.h.session), old.request, { title: "Cut off" }),
+				/settled already, so it wasn't updated/,
+			);
+			assert.deepEqual(await inbox(w, boss), []);
+		});
+}
+
+it("finishes an update that was cut off when the session sends its next task", async () => {
+	const { boss, old } = await sent();
+	await cutOff(old, "raised");
+	await script(w, `return await ${send({ title: "Pay the invoice" })};`);
+	assert.deepEqual(
+		(await inbox(w, boss)).map(({ description }) => description),
+		["Pay the invoice #2", "Cut off #1"],
+	);
+});
+
+it("updates the new version of an update that was cut off", async () => {
+	const { boss, old } = await sent();
+	const next = await cutOff(old, "linked");
+	const last = await updateAs(asWorker(w.h.session), next, { title: "Third" }, "901");
+	const now = await only(boss);
+	assert.equal(now.request, last.request);
+	assert.equal(now.input.title, "Third");
+	assert.equal(now.input.number, 1);
+});
+
+it("closes the first version when only the one between was closed, as the version before could leave it", async () => {
+	const { boss, old } = await sent();
+	const me = asWorker(w.h.session);
+	const between = await cutOff(old, "linked");
+	await w.t.host.root(async (ctx) => (await ctx.get(VersionStore, {})).finish({ request: old.request }, ctx), context);
+	const third = await as(w, me, async (ctx) => {
+		const writes = await ctx.get(SessionRequestWrites, { session: w.h.session });
+		const origin = { conversation: "1", toolCall: "third" };
+		const words = { ...old.input, title: "Third" };
+		const { request } = await writes.raise(
+			{ type: Task.name, input: words, why: old.why, origin, invocation: "902" },
+			ctx,
+		);
+		await writes.withdraw({ request: between }, ctx);
+		return { request, words };
+	});
+	await w.t.host.root(async (ctx) => {
+		const store = await ctx.get(VersionStore, {});
+		const version = (await store.of({ request: between }, ctx))!;
+		await store.link({ ...version, ...third, previous: between, next: "", call: "1:902:third" }, ctx);
+	}, context);
 	assert.equal((await inbox(w, boss)).length, 2);
-	await updateAs(asWorker(w.h.session), old.request, { title: "Renew it" });
-	assert.equal((await only(boss)).input.title, "Renew it");
+	await updateAs(me, third.request, { title: "Fourth" }, "903");
+	assert.equal((await only(boss)).input.title, "Fourth");
+});
+
+it("ends at versions that go in a circle", async () => {
+	const { boss, old } = await sent();
+	const now = await updateAs(asWorker(w.h.session), old.request, { title: "B" });
+	await w.t.host.root(async (ctx) => {
+		const store = await ctx.get(VersionStore, {});
+		await store.link({ ...(await store.of({ request: old.request }, ctx))!, previous: now.request }, ctx);
+	}, context);
+	const [version] = await versionsOf(boss, old.request);
+	assert.equal(version?.replaced, true);
+	assert.equal(version?.current, undefined);
+});
+
+it("tells the agent which request id counts, and that withdrawing the old one took nothing back", async () => {
+	const boss = await owner(w.t, context);
+	const { text } = await script(
+		w,
+		`const a = await ${send()}; const b = await tools.wow__inbox__tasks__update({ request: a.request, title: "B" }); ` +
+			"return b.note;",
+	);
+	const now = await only(boss);
+	const old = (await versionsOf(boss, now.request))[0]!.previous!;
+	assert.match(text, /Use this request id from now on, also to withdraw/);
+	assert.ok(text.includes(`Inbox number: #1, as before. Its request id is now ${now.request}.`), text);
+	assert.ok(!text.includes(`(request ${old})`), "not the old one's line");
+	const withdraw = async (request: string) =>
+		(await script(w, `return await tools.pi__things__workspace__withdraw(${JSON.stringify({ request })});`)).text;
+	const missed = await withdraw(old);
+	assert.ok(missed.includes("Task #1 is still open") && missed.includes(`withdraw ${now.request}`), missed);
+	await only(boss);
+	assert.doesNotMatch(await withdraw(now.request), /still open/);
+	assert.deepEqual(await inbox(w, boss), []);
 });
 
 it("leaves one task whenever the call is stopped", async () => {
@@ -240,6 +355,40 @@ it("gives both tools with one switch", async () => {
 		await new Promise((next) => setTimeout(next, 100));
 	}
 	assert.fail("a tool is still there");
+});
+
+it("keeps a cut-off update through a time on the version before", { skip: !HAS_BEFORE }, async () => {
+	const { boss, old } = await sent();
+	const next = await cutOff(old, "linked");
+	await w.h.close(context);
+	await goBack(w.copy);
+	w.t = await w.t.restart(context);
+	assert.equal((await inbox(w, boss)).length, 2, "both are there, and can be answered");
+	const third = await updateAs(asWorker(w.h.session), next, { title: "Third" }, "901");
+	await settle(boss, third.request, { did: "done" });
+	await w.copy.refresh();
+	w.t = await w.t.restart(context);
+	await assert.rejects(updateAs(asWorker(w.h.session), old.request, { title: "x" }, "902"), /settled already/);
+	assert.deepEqual(await inbox(w, boss), []);
+});
+
+it("serves a session's worker that still runs the version before", { skip: !HAS_BEFORE }, async () => {
+	await w.close();
+	w = await world(undefined, goBack);
+	const { boss, old } = await sent();
+	await w.copy.refresh();
+	await w.t.apply(context);
+	const { text, isError } = await script(w, `return await ${change(old.request, { title: "Renew it" })};`);
+	assert.equal(isError, false, text);
+	assert.doesNotMatch(text, /"note"/, "the worker is the old one");
+	const now = await only(boss);
+	assert.equal(now.input.title, "Renew it");
+	await cutOff(now, "raised");
+	await script(w, `return await ${send({ title: "Pay the invoice" })};`);
+	assert.deepEqual(
+		(await inbox(w, boss)).map(({ description }) => description),
+		["Pay the invoice #2", "Cut off #1"],
+	);
 });
 
 function updateAs(
