@@ -1,7 +1,7 @@
 # Wow Inbox
 
-Your agents ask, you answer in one place. Wow Inbox turns the [Pi Roam](https://github.com/earendil-works/pi) Inbox into a
-to-do list you can work through without opening a chat.
+A decision inbox for [Pi Roam](https://github.com/earendil-works/pi). Your agents keep working and bring you only what needs
+you: a decision, an answer or a task. You settle it in one place, without opening a chat.
 
 <img src="docs/inbox.png" alt="The Inbox with filters by type and project, and an urgent question at the top" width="664">
 

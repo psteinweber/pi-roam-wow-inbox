@@ -3,5 +3,5 @@
 	"name": "wow.inbox",
 	"version": "0.1.0",
 	"title": "Wow Inbox",
-	"description": "Work through what your agents need from you: tasks, answers with context, snooze and filters in the Inbox."
+	"description": "A decision inbox: tasks from your agents, answers with context, snooze and filters."
 }
