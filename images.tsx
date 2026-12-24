@@ -17,7 +17,7 @@ import type { Origin } from "./own.ts";
 export const IMAGES_MAX = 4;
 
 /** The image types every model provider takes. */
-const TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 type MentionSent = Exclude<SendPart, string>;
 
@@ -77,7 +77,7 @@ export function useImages(request: RequestId) {
 			images,
 			add: (files: readonly File[]): boolean => {
 				const now = store.of(request);
-				const taken = files.filter((file) => TYPES.has(file.type)).slice(0, IMAGES_MAX - now.length);
+				const taken = files.filter((file) => IMAGE_TYPES.includes(file.type)).slice(0, IMAGES_MAX - now.length);
 				const from = (now.at(-1)?.id ?? 0) + 1;
 				if (taken.length > 0) store.set(request, [...now, ...taken.map((file, at) => ({ id: from + at, file }))]);
 				return taken.length === files.length;
@@ -91,12 +91,6 @@ export function useImages(request: RequestId) {
 		}),
 		[images, store, request],
 	);
-}
-
-/** The image files a paste or a drop carries. A paste that also has plain text (a spreadsheet's) stays a text paste. */
-export function imageFiles(data: DataTransfer): readonly File[] {
-	if (data.getData("text/plain") !== "") return [];
-	return [...data.files].filter((file) => file.type.startsWith("image/"));
 }
 
 /** Uploads what hasn't landed yet, in order; throws at the first that fails. */

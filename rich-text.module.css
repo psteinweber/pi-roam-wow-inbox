@@ -56,3 +56,10 @@ p:has(~ .reason),
 .rich [data-code-snippet] > :has(> button) {
 	opacity: 1;
 }
+
+/* Pictures at a title's end, in the size of ordinary text. */
+.pictures {
+	display: block;
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-primary);
+}

@@ -14,6 +14,7 @@ import type { Question, RequestId, Static } from "@earendil-works/pi-roam/v1";
 import { createPortal, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { ITEM } from "./inbox-page.ts";
+import type { FilesOrigin } from "./item-files.tsx";
 import number from "./item-number.module.css";
 import { useNumber, useReadNumbers } from "./item-numbers.ts";
 import { messages } from "./messages.ts";
@@ -30,6 +31,7 @@ export function QuestionTitle({ input }: { readonly input: Static<typeof Questio
 
 /** The event by which a form tells its title the request, as `detail`. */
 const TOLD = "wow-inbox-request";
+type Told = { readonly request: RequestId; readonly origin: FilesOrigin };
 
 /** `text` as an item's title, wherever Pi Roam draws it, with `own` as its number if the item carries one itself. */
 export function ItemTitle({ text, own }: { readonly text: string; readonly own?: number }) {
@@ -38,9 +40,15 @@ export function ItemTitle({ text, own }: { readonly text: string; readonly own?:
 	const [row, setRow] = useState<{ readonly button: Element; readonly shown: string } | null>(null);
 	const [listed, setListed] = useState(true);
 	const [request, setRequest] = useState<string>();
+	const [origin, setOrigin] = useState<FilesOrigin>();
 	useLayoutEffect(() => {
 		const at = slot.current;
-		const told = (event: Event) => setRequest((event as CustomEvent<RequestId>).detail);
+		const told = (event: Event) => {
+			const { detail } = event as CustomEvent<Told>;
+			setRequest(detail.request);
+			// Not known while Pi Roam reads the item again: what was known stays.
+			if (detail.origin !== undefined) setOrigin(detail.origin);
+		};
 		at?.addEventListener(TOLD, told);
 		return () => at?.removeEventListener(TOLD, told);
 	}, []);
@@ -70,7 +78,7 @@ export function ItemTitle({ text, own }: { readonly text: string; readonly own?:
 		<>
 			<span className={styles.slot} data-wow-inbox-slot={own === undefined ? "" : "task"} ref={slot} />
 			{/* Plain in a list row, and until its place is known. */}
-			{listed ? plainText(text) : <TitleText end={end} text={text} />}
+			{listed ? plainText(text) : <TitleText end={end} of={{ request, origin }} text={text} />}
 			{listed && end}
 			{row &&
 				createPortal(
@@ -88,9 +96,9 @@ export function ItemTitle({ text, own }: { readonly text: string; readonly own?:
 
 /**
  * The label slot of the title nearest to `from`, once both are on the page; `null` without one. Tells that title that it
- * belongs to `request`.
+ * belongs to `request`, asked for by `origin`.
  */
-export function useLabelSlot(from: RefObject<Element | null>, request: RequestId): Element | null {
+export function useLabelSlot(from: RefObject<Element | null>, request: RequestId, origin: FilesOrigin): Element | null {
 	const [slot, setSlot] = useState<Element | null>(null);
 	// After every render: the title can be drawn anew without the form. The same slot renders nothing again.
 	useLayoutEffect(() => {
@@ -101,7 +109,7 @@ export function useLabelSlot(from: RefObject<Element | null>, request: RequestId
 			at = at.parentElement;
 		}
 		setSlot(found);
-		found?.dispatchEvent(new CustomEvent(TOLD, { detail: request }));
+		found?.dispatchEvent(new CustomEvent<Told>(TOLD, { detail: { request, origin } }));
 	});
 	return slot;
 }

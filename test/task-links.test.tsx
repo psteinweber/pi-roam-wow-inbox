@@ -69,21 +69,19 @@ it("keeps what the person typed when the task is updated", async () => {
 		more: [{ request: OLD, type: Task.name, input: INPUT }],
 	});
 	const [, old] = await waitFor(() => {
-		const fields = page.screen.getAllByLabelText<HTMLTextAreaElement>("Note (optional)");
+		const fields = page.screen.getAllByLabelText("Note (optional)");
 		assert.equal(fields.length, 2);
 		return fields;
 	});
 	await page.user.type(old!, "Which card?");
 	server.versions = [{ request, updated: true, replaced: false, previous: OLD }];
 	server.changed();
-	await waitFor(() =>
-		assert.equal(page.screen.getAllByLabelText<HTMLTextAreaElement>("Note (optional)")[0]?.value, "Which card?"),
-	);
+	await waitFor(() => assert.equal(page.screen.getAllByLabelText("Note (optional)")[0]?.textContent, "Which card?"));
 });
 
 it("keeps it also after two updates, without the version between", async () => {
 	const { server } = await task({ body: <Two />, more: [{ request: OLD, type: Task.name, input: INPUT }] });
-	const fields = () => page.screen.getAllByLabelText<HTMLTextAreaElement>("Note (optional)");
+	const fields = () => page.screen.getAllByLabelText("Note (optional)");
 	await waitFor(() => assert.equal(fields().length, 2));
 	await page.user.type(fields()[1]!, "Which card?");
 	const middle = "middle" as RequestId;
@@ -92,7 +90,7 @@ it("keeps it also after two updates, without the version between", async () => {
 		{ request: middle, updated: true, replaced: true, previous: OLD },
 	];
 	server.changed();
-	await waitFor(() => assert.equal(fields()[0]?.value, "Which card?"));
+	await waitFor(() => assert.equal(fields()[0]?.textContent, "Which card?"));
 });
 
 const DETAIL = "data-coding-inbox-detail";
@@ -166,7 +164,7 @@ it("leaves the person where they are when the server answers only after the bloc
 	const { update, opened, stop } = await openOld();
 	const say = await update();
 	await waitFor(() => assert.ok(!detail()?.hasAttribute("inert")), { timeout: 4_000 });
-	const field = await page.screen.findByLabelText<HTMLTextAreaElement>("Note (optional)");
+	const field = await page.screen.findByLabelText("Note (optional)");
 	await page.user.type(field, "For the neighbour");
 	say();
 	await pause(300);

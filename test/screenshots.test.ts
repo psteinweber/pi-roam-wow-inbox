@@ -79,8 +79,8 @@ const DEMO: readonly (readonly [project: string, session: string, code: string])
 
 const LIST = "[data-coding-inbox] :is(h1, h2, h3, svg, button, [role=tab]), [data-coding-inbox-item]";
 /** Without the radios' own inputs, which are invisible and lie elsewhere. */
-const DETAIL = "[data-coding-inbox-detail] :not(input)";
-const MENU = "[data-coding-inbox-detail] :is(label, textarea), [role=menu]";
+const DETAIL = "[data-coding-inbox-detail] :not(input, textarea)";
+const MENU = "[data-coding-inbox-detail] :is([data-wow-inbox-label], [data-composer-field]), [role=menu]";
 /** Around what a picture shows; the line beside an opened item is just outside it. */
 const MARGIN = 12;
 
@@ -95,6 +95,11 @@ it("takes the README's pictures", { skip: BROWSER_SKIP, timeout: 120_000 }, asyn
 	const page = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: size }, context);
 	try {
 		const { browser, server } = page;
+		// Mid-morning in the browser, whenever this runs: "Later today" is offered only while the day is long enough.
+		const behind = Math.min(new Date().getUTCHours() - 10, 12);
+		await browser.call("Emulation.setTimezoneOverride", {
+			timezoneId: `Etc/GMT${behind < 0 ? "" : "+"}${behind}`,
+		});
 		const by = { kind: "person", person: page.as.person } as const;
 		/** `browser.wait` only ends with the whole case: this one gives up after 20 seconds, with a picture. */
 		const wait = async (expression: string) => {
@@ -151,7 +156,7 @@ it("takes the README's pictures", { skip: BROWSER_SKIP, timeout: 120_000 }, asyn
 			const row = `[...document.querySelectorAll("[data-coding-inbox-row]")].find((r) => r.textContent.includes(${JSON.stringify(words)}))`;
 			await wait(`${row} !== undefined`);
 			await browser.evaluate(`${row}.click()`);
-			await wait(`document.querySelector("[data-coding-inbox-detail] textarea") !== null`);
+			await wait(`document.querySelector("[data-coding-inbox-detail] [role=textbox]") !== null`);
 		};
 
 		await page.open("/-/~inbox?app=pi.coding.app");
@@ -215,7 +220,7 @@ it("takes the README's pictures", { skip: BROWSER_SKIP, timeout: 120_000 }, asyn
 			`[...document.querySelectorAll("[data-coding-inbox-detail] label")].find((l) => l.textContent.includes("Yes, on every page")).click()`,
 		);
 		await browser.type(
-			"[data-coding-inbox-detail] textarea",
+			"[data-coding-inbox-detail] [role=textbox]",
 			"Yes, but leave out the bank holidays in May. We are open then.",
 		);
 		await shot("question", DETAIL);

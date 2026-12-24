@@ -53,6 +53,9 @@ const CONTEXT_HELP =
 	"What this is about, what has happened so far, and what waits on it. Write 2 to 4 short sentences for someone who " +
 	"hasn't followed this session, so that they can act without opening it.";
 
+/** For every text of a task. */
+const PICTURES_HELP = "Show a picture by its full path: `![what it shows](/full/path.png)`.";
+
 /** Pi Roam's receipt, and the task's number. */
 const Sent = obj({
 	request: str<RequestId>(),
@@ -78,7 +81,8 @@ export function taskTool() {
 			context: described(str({ max: 2_000 }), CONTEXT_HELP),
 			steps: described(
 				str({ max: 8_000 }),
-				"How to do it, click by click, in Markdown. Link every page; put text to copy in a code block.",
+				"How to do it, click by click, in Markdown. Link every page; put text to copy in a code block. " +
+					PICTURES_HELP,
 			),
 			why: described(
 				str({ max: 1_000 }),
@@ -135,7 +139,7 @@ export function updateTool() {
 			request: described(TaskId, "The task's request id."),
 			title: opt(described(str({ max: 200 }), "What to do, as a short instruction.")),
 			context: opt(described(str({ max: 2_000 }), CONTEXT_HELP)),
-			steps: opt(described(str({ max: 8_000 }), "How to do it, click by click, in Markdown.")),
+			steps: opt(described(str({ max: 8_000 }), `How to do it, click by click, in Markdown. ${PICTURES_HELP}`)),
 			why: opt(described(str({ max: 1_000 }), "One sentence: why a person has to do it.")),
 			due: opt(described(union([str(), nul()]), "The day it must be done by, `YYYY-MM-DD`. `null` removes it.")),
 		}),

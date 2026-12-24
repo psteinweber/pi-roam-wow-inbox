@@ -3,10 +3,12 @@
 // The built-in answer has room for the exact choice only, so context goes first, as a message from the person to the
 // asking conversation; the answer follows once that message was taken. A failed context sends no answer.
 // "None of these, see context" can't be a built-in answer, so its context goes first and a decline closes the question.
+//
+// The text box has no send arrow here: Submit is the one button that answers. A part of the box with a Send of its own
+// (a dictation) answers only with a choice made; else it leaves its words in the box.
 
 import {
 	Button,
-	Field,
 	Fieldset,
 	Form,
 	Notice,
@@ -15,7 +17,6 @@ import {
 	Separator,
 	Stack,
 	Text,
-	TextArea,
 } from "@earendil-works/elanor-react";
 import { checkValue, Question, type Static } from "@earendil-works/pi-roam/v1";
 import {
@@ -30,18 +31,18 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { contextMessage, noneMessage } from "./context-message.ts";
 import { useAttachReport, useImages } from "./images.tsx";
+import { useFilesOrigin } from "./item-files.tsx";
 import { useNumber } from "./item-numbers.ts";
 import { messages } from "./messages.ts";
 import { wowInboxPlugin } from "./plugin.ts";
 import styles from "./question-form.module.css";
 import { useLabelSlot } from "./question-title.tsx";
 import { Reason } from "./rich-text.tsx";
-import { sendOnKey } from "./send-key.ts";
 import { type SentMessage, useSendMessage } from "./send-message.ts";
 import { SnoozeMenu } from "./snooze-menu.tsx";
 import { besideLabel, isUrgent } from "./urgent.ts";
 import { UrgentLabel } from "./urgent-label.tsx";
-import { WordsField } from "./words-field.tsx";
+import { partAtWork, type SentBy, WordsField } from "./words-field.tsx";
 
 type Props = RequestFormProps<Static<typeof Question.input>, Static<typeof Question.answer>>;
 
@@ -68,6 +69,10 @@ export function QuestionContextForm(props: Props) {
 	const [invalid, setInvalid] = useState(false);
 	const [contextFailed, setContextFailed] = useState(false);
 	const [imagesRefused, setImagesRefused] = useState(false);
+	const [atWork, setAtWork] = useState(false);
+	/** A part's Send only left its words in the box. */
+	const [unsent, setUnsent] = useState(false);
+	const sendPlace = useRef<HTMLSpanElement>(null);
 	const added = useImages(request);
 	const { images, clear } = added;
 	const [uploads, reportUploads] = useAttachReport();
@@ -75,10 +80,12 @@ export function QuestionContextForm(props: Props) {
 	const [next, setNext] = useState<string>();
 	const sending = useAction();
 	const sendContext = useSendMessage(request);
-	const expiresAt = useRequest(request).shown?.expiresAt;
+	const { shown } = useRequest(request);
+	const expiresAt = shown?.expiresAt;
+	const origin = useFilesOrigin(shown);
 	const errorId = useId();
 	const place = useRef<HTMLSpanElement>(null);
-	const labelSlot = useLabelSlot(place, request);
+	const labelSlot = useLabelSlot(place, request, origin);
 	const number = useNumber(request);
 
 	useEffect(() => {
@@ -109,9 +116,17 @@ export function QuestionContextForm(props: Props) {
 	// Without a session the person can't read the asking conversation, so there is nowhere to send context.
 	const takesContext = choices !== undefined && session !== undefined;
 	const none = takesContext && text === NONE;
-	const hasContext = context.trim() !== "" || images.length > 0;
 	const preparing = images.length > 0 && uploads.kind === "loading";
-	const valid = choices === undefined ? text.trim() !== "" && !tooLong : none ? hasContext : choices.includes(text);
+	const hasContext = (words: string) => words.trim() !== "" || images.length > 0;
+	/** Whether the form can be sent with `words` in its text box. */
+	const validWith = (words: string) =>
+		choices === undefined
+			? words.trim() !== "" && checkValue(Question.answer, { text: words }) === undefined
+			: none
+				? hasContext(words)
+				: choices.includes(text);
+	const written = choices === undefined ? text : context;
+	const valid = validWith(written);
 	const invalidText = none ? "contextMissing" : takesContext ? "choose" : "invalid";
 	const busy = pending || sending.pending || next !== undefined;
 	const error =
@@ -121,30 +136,47 @@ export function QuestionContextForm(props: Props) {
 				? "contextFailed"
 				: imagesRefused
 					? "imagesRefused"
-					: failed
-						? "answerFailed"
-						: undefined;
+					: atWork
+						? "partAtWork"
+						: failed
+							? "answerFailed"
+							: undefined;
 	const shownError = canAnswer ? error : undefined;
 
 	const change = (changed: Partial<Draft>) => {
 		setInvalid(false);
 		setContextFailed(false);
 		setImagesRefused(false);
+		setAtWork(false);
+		setUnsent(false);
 		setDraft((before) => ({ ...before, ...changed }));
 	};
-	const submit = async () => {
+	/** Whether a part of the text box still has words to add, which the person is then told. */
+	const waits = () => {
+		const waiting = partAtWork(sendPlace);
+		setAtWork(waiting);
+		return waiting;
+	};
+	const send = (words: string, by: SentBy) => {
+		if (by === "key") {
+			if (!waits()) void submit(words);
+		} else if (choices !== undefined && canAnswer && !busy && !preparing && validWith(words)) void submit(words);
+		else setUnsent(true);
+	};
+	const submit = async (words: string) => {
 		if (!canAnswer || busy || preparing) return;
-		if (!valid) {
+		setUnsent(false);
+		if (!validWith(words)) {
 			setInvalid(true);
 			return;
 		}
-		if (choices === undefined || !hasContext) {
-			void answer({ text });
+		if (choices === undefined || !hasContext(words)) {
+			void answer({ text: choices === undefined ? words : text });
 			return;
 		}
 		const message = none
-			? noneMessage(number, input.question, context)
-			: contextMessage(number, input.question, text, context);
+			? noneMessage(number, input.question, words)
+			: contextMessage(number, input.question, text, words);
 		const result = await sending.run((ctx) =>
 			sendContext(
 				{ message, images, uploads, last: draft.sent, keep: (sent) => setDraft((before) => ({ ...before, sent })) },
@@ -156,10 +188,18 @@ export function QuestionContextForm(props: Props) {
 	};
 
 	return (
-		<Form onFormSubmit={() => void submit()}>
+		<Form
+			onFormSubmit={(_values, { event }) => {
+				// A part's button without a type is a submit button in a form. It never answers.
+				const { submitter } = event as SubmitEvent;
+				if (submitter?.closest("[data-composer-field]") || waits()) return;
+				void submit(written);
+			}}
+		>
 			<span hidden ref={place} />
 			<Reason
 				heading={labelSlot?.closest("h1, h2, h3, h4") ?? null}
+				of={{ request, origin }}
 				plain={props.why}
 				text={besideLabel(props.why)}
 			/>
@@ -173,18 +213,20 @@ export function QuestionContextForm(props: Props) {
 						</Stack>
 					))}
 				{choices === undefined ? (
-					<Field.Root invalid={invalid || tooLong}>
-						<TextArea
-							aria-describedby={shownError ? errorId : undefined}
-							aria-label={t("answer")}
-							disabled={busy}
-							onKeyDown={sendOnKey(() => void submit())}
-							onValueChange={(value) => change({ text: value })}
-							placeholder={t("answer")}
-							rows={compact ? 2 : 4}
-							value={text}
-						/>
-					</Field.Root>
+					<WordsField
+						describedBy={shownError ? errorId : undefined}
+						disabled={busy}
+						invalid={invalid || tooLong}
+						label={t("answer")}
+						labelHidden
+						onSend={send}
+						onText={(value) => change({ text: value })}
+						placeholder={t("answer")}
+						request={request}
+						sendPlace={sendPlace}
+						shown={shown}
+						text={text}
+					/>
 				) : (
 					<Fieldset.Root
 						disabled={busy}
@@ -228,18 +270,26 @@ export function QuestionContextForm(props: Props) {
 				{takesContext && (
 					<WordsField
 						disabled={busy}
-						images={added}
-						label={t(none ? "contextRequired" : "context")}
-						onImages={(taken) => {
-							change({});
-							if (!taken) setImagesRefused(true);
+						images={{
+							added,
+							report: reportUploads,
+							onAdded: (taken) => {
+								change({});
+								if (!taken) setImagesRefused(true);
+							},
 						}}
-						onSend={() => void submit()}
+						label={t(none ? "contextRequired" : "context")}
+						onSend={send}
 						onText={(value) => change({ context: value })}
-						report={reportUploads}
+						placeholder={t("contextHint")}
 						request={request}
+						sendPlace={sendPlace}
+						shown={shown}
 						text={context}
 					/>
+				)}
+				{unsent && canAnswer && (
+					<Text render={<output />}>{t(choices === undefined || valid ? "unsent" : "unsentChoose")}</Text>
 				)}
 				{shownError && (
 					<Notice.Root live={false} semantic="negative">
@@ -259,7 +309,9 @@ export function QuestionContextForm(props: Props) {
 						<Button
 							disabled={busy || !canAnswer}
 							hierarchy="tertiary"
-							onClick={() => void decline()}
+							onClick={() => {
+								if (!waits()) void decline();
+							}}
 							type="button"
 						>
 							{t("decline")}

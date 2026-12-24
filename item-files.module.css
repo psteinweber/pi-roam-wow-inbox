@@ -1,0 +1,68 @@
+/* The previews of the pictures a block's words name, below them. */
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block: var(--semantic-dimension-space-gap-small);
+}
+
+.row:empty {
+	display: none;
+}
+
+.preview,
+.loading {
+	display: inline-block;
+	box-sizing: border-box;
+	max-inline-size: 100%;
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	vertical-align: bottom;
+}
+
+/* Between the lines of pictures that stand in the text itself. */
+:not(.row) > :is(.preview, .loading) {
+	margin-block: var(--semantic-dimension-space-gap-x-small);
+}
+
+.preview {
+	min-inline-size: 44px;
+	min-block-size: 44px;
+	padding: 0;
+	overflow: hidden;
+	background: var(--semantic-color-background-fill-secondary);
+	cursor: zoom-in;
+}
+
+.preview > img {
+	display: block;
+	inline-size: auto;
+	block-size: auto;
+	max-inline-size: 100%;
+	max-block-size: 160px;
+	margin: auto;
+}
+
+/* About the size of a preview, so that little moves when it comes. */
+.loading {
+	inline-size: 240px;
+	block-size: 160px;
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.name {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	text-decoration: underline;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.note {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}

@@ -1,0 +1,28 @@
+.label {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.field[data-invalid] {
+	border-color: var(--semantic-color-focus-ring-negative);
+}
+
+/* As in the chat: the images' button first, everything else at the end. */
+.controls {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.attach {
+	margin-inline-end: auto;
+}
+
+.part {
+	display: contents;
+}
+
+/* Takes no room, only tells whether a part hides the arrow. */
+.sendPlace {
+	position: absolute;
+}

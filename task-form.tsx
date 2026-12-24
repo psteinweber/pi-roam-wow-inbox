@@ -23,6 +23,7 @@ import { NoAccess } from "./feed.ts";
 import { type Handing, handToSession, NotTaken, type SessionTarget } from "./hand-off.ts";
 import { HandOffButton, type HandTarget, type Receiver } from "./hand-picker.tsx";
 import { hasImages, moveImages, useAttachReport, useImages } from "./images.tsx";
+import { useFilesOrigin } from "./item-files.tsx";
 import { messages } from "./messages.ts";
 import { NOTE_MAX, Task, type TaskAnswer, TaskGiving, type TaskInput } from "./own.ts";
 import { wowInboxPlugin } from "./plugin.ts";
@@ -37,7 +38,7 @@ import { TaskLinks, useReadVersions, useVersion, versionBefore } from "./task-li
 import { askMessage, givenMessage, type TaskPress, taskMessage } from "./task-message.ts";
 import { besideLabel, isUrgent } from "./urgent.ts";
 import { UrgentLabel } from "./urgent-label.tsx";
-import { WordsField } from "./words-field.tsx";
+import { partAtWork, WordsField, withoutSent } from "./words-field.tsx";
 
 type Props = RequestFormProps<TaskInput, TaskAnswer>;
 
@@ -68,7 +69,14 @@ export function TaskForm(props: Props) {
 	const images = useImages(request);
 	const [uploads, reportUploads] = useAttachReport();
 	const [problem, setProblem] = useState<
-		"taskFailed" | "noAccess" | "taskNotClosed" | "noteTooLong" | "imagesRefused" | "aloneFailed" | "handRefused"
+		| "taskFailed"
+		| "noAccess"
+		| "taskNotClosed"
+		| "noteTooLong"
+		| "imagesRefused"
+		| "aloneFailed"
+		| "handRefused"
+		| "partAtWork"
 	>();
 	const [asked, setAsked] = useState(false);
 	/** The session that refused, for the words about it. */
@@ -83,8 +91,10 @@ export function TaskForm(props: Props) {
 	const forgetting = useAction();
 	const seen = useRequest(request).shown;
 	const expiresAt = seen?.expiresAt;
+	const of = { request, origin: useFilesOrigin(seen, origin) };
 	const place = useRef<HTMLSpanElement>(null);
-	const labelSlot = useLabelSlot(place, request);
+	const sendPlace = useRef<HTMLSpanElement>(null);
+	const labelSlot = useLabelSlot(place, request, of.origin);
 	const { clear } = images;
 	const forget = forgetting.overlap;
 	const host = useHost();
@@ -143,7 +153,7 @@ export function TaskForm(props: Props) {
 	const about = (
 		<>
 			{input.given && <Text className={styles.quiet}>{t("givenBy", input.given.by, input.given.note)}</Text>}
-			<RichText text={input.context} />
+			<RichText of={of} text={input.context} />
 			{why !== "" && <Text className={styles.quiet}>{open ? besideLabel(why) : why}</Text>}
 		</>
 	);
@@ -156,10 +166,12 @@ export function TaskForm(props: Props) {
 	const preparing = images.images.length > 0 && uploads.kind === "loading";
 	const blocked = !canAnswer || busy || preparing;
 	const reachable = session !== undefined || origin !== undefined;
-	const written = draft.text.trim() !== "" || images.images.length > 0;
+	const hasWords = (words: string) => words.trim() !== "" || images.images.length > 0;
+	const written = hasWords(draft.text);
 
 	const press = async (pressed: TaskPress | { readonly to: Receiver }) => {
 		if (blocked) return;
+		if (partAtWork(sendPlace)) return setProblem("partAtWork");
 		setProblem(undefined);
 		if (!reachable) {
 			setNext(pressed);
@@ -190,11 +202,11 @@ export function TaskForm(props: Props) {
 		else if (result.kind === "failed") setProblem("taskFailed");
 	};
 	/** Only the words, to the agent; the task stays as it is. */
-	const ask = async () => {
-		if (blocked || !written) return;
+	const ask = async (words: string) => {
+		if (blocked || !hasWords(words)) return;
 		setProblem(undefined);
 		setAsked(false);
-		const message = askMessage(input, request, draft.text);
+		const message = askMessage(input, request, words);
 		const keep = (asked: SentMessage) => setDraft((before) => ({ ...before, asked }));
 		const result = await sending.run(async (ctx) => {
 			try {
@@ -209,7 +221,7 @@ export function TaskForm(props: Props) {
 		if (result.kind === "failed") return setProblem("aloneFailed");
 		if (result.value === "noAccess") return setProblem("noAccess");
 		images.clear();
-		setDraft((before) => ({ ...before, text: "", asked: null }));
+		setDraft((before) => ({ ...before, text: withoutSent(before.text, words), asked: null }));
 		setAsked(true);
 	};
 	const asking = origin ?? seen?.conversation;
@@ -217,6 +229,7 @@ export function TaskForm(props: Props) {
 	/** Hands the task to another session, or finishes a handover that was cut off. */
 	const hand = async (to: SessionTarget) => {
 		if (blocked || asking === undefined) return;
+		if (partAtWork(sendPlace)) return setProblem("partAtWork");
 		setProblem(undefined);
 		if (draft.text.trim().length > NOTE_MAX) return setProblem("noteTooLong");
 		// `conversation.key` is a conversation's key as Pi Roam wrote it.
@@ -273,7 +286,7 @@ export function TaskForm(props: Props) {
 				{about}
 			</ReasonPlace>
 			{open && isUrgent(why) && (labelSlot ? createPortal(<UrgentLabel />, labelSlot) : <UrgentLabel />)}
-			<RichText text={input.steps} />
+			<RichText of={of} text={input.steps} />
 			{input.due !== undefined && <Text className={styles.quiet}>{t("due", input.due)}</Text>}
 			{result && (
 				<Text render={<output />}>{t(SETTLED[result.did], result.to?.name ?? result.session?.name ?? "")}</Text>
@@ -293,20 +306,29 @@ export function TaskForm(props: Props) {
 				<>
 					{reachable && (
 						<WordsField
+							arrow={{ label: t("sendAlone"), disabled: blocked || !written }}
 							disabled={busy}
-							images={images}
+							images={{
+								added: images,
+								report: reportUploads,
+								onAdded: (taken) => setProblem(taken ? undefined : "imagesRefused"),
+							}}
 							label={t("taskWords")}
-							onImages={(taken) => setProblem(taken ? undefined : "imagesRefused")}
 							// Never Done: a habit from the other fields must not close a task that only got a question.
-							onSend={() => void ask()}
+							onSend={(words, by) => {
+								if (by === "key" && partAtWork(sendPlace)) setProblem("partAtWork");
+								else void ask(words);
+							}}
 							onText={(text) => {
 								setProblem(undefined);
 								setAsked(false);
 								setDraft((before) => ({ ...before, text }));
 							}}
-							report={reportUploads}
 							origin={origin}
+							placeholder={t("contextHint")}
 							request={request}
+							sendPlace={sendPlace}
+							shown={seen}
 							text={draft.text}
 						/>
 					)}
@@ -346,11 +368,6 @@ export function TaskForm(props: Props) {
 							>
 								{t("decline")}
 							</Button>
-							{reachable && written && (
-								<Button disabled={blocked} hierarchy="secondary" onClick={() => void ask()} type="button">
-									{t("sendAlone")}
-								</Button>
-							)}
 							<Button disabled={blocked} onClick={() => void press("done")} pending={busy} type="button">
 								{t("done")}
 							</Button>

@@ -1,4 +1,6 @@
 // A page with one open request, as the Inbox and the chat card show it, against a stand-in server.
+
+import { Composer } from "@earendil-works/elanor-react";
 import {
 	allow,
 	constant,
@@ -23,11 +25,17 @@ import type { MentionTypeName } from "@earendil-works/pi-roam/v1/mentions";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, type StandIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
-import { PageView, RequestCard, usePageView } from "@earendil-works/pi-roam/v1/web";
-import { type Attach, type AttacherProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type ReactNode, useEffect } from "react";
+import { type Command, command, PageView, RequestCard, useCommand, usePageView } from "@earendil-works/pi-roam/v1/web";
+import {
+	type Attach,
+	type AttacherProps,
+	type ComposerButtonProps,
+	composerPart,
+} from "@earendil-works/pi-roam/v1/web/transcript";
+import { type ReactNode, useEffect, useState } from "react";
 import { InboxNumbers, type Snooze, Snoozes, TaskGiving, type TaskVersion, TaskVersions } from "../own.ts";
 import wowInboxWeb from "../web.tsx";
+import type { FilesStandIn } from "./files-stand-in.ts";
 
 export const session = sessionOf(ids.workspace("s1"));
 // A test's own id: the stand-in server is the only one that reads it.
@@ -80,6 +88,8 @@ export async function card({
 	numbers = {},
 	versions = [],
 	body,
+	microphone = false,
+	files,
 }: {
 	readonly choices?: string[];
 	readonly plugin?: boolean;
@@ -105,6 +115,10 @@ export async function card({
 	readonly versions?: readonly TaskVersion[];
 	/** Shown instead of the card. */
 	readonly body?: ReactNode;
+	/** Whether another plugin adds a dictation to the chat's box. */
+	readonly microphone?: boolean;
+	/** The files where the asking session works. */
+	readonly files?: FilesStandIn;
 }) {
 	const sent: Sent[] = [];
 	const server = {
@@ -254,6 +268,7 @@ export async function card({
 							{ admit: () => constant(allow({ person: ANN })) },
 						),
 				},
+				...(files?.serve ?? []),
 				feed(
 					session,
 					(text, id) => {
@@ -272,7 +287,7 @@ export async function card({
 					() => true,
 				),
 			],
-			tree: TREE,
+			tree: files === undefined ? TREE : withThings(files.things),
 			...(language === undefined ? {} : { language }),
 			...(phone ? { viewport: PHONE } : {}),
 			workspaceKinds: [Project, SessionWorkspace],
@@ -290,6 +305,7 @@ export async function card({
 			facets: [
 				...(plugin ? [{ name: "dir-wow-inbox-test", facet: wowInboxWeb }] : []),
 				{ name: "test-uploads", facet: uploadsFacet(server) },
+				...(microphone ? [{ name: "test-microphone", facet: microphoneFacet }] : []),
 			],
 			allowWarnings: "two plugins register a form for questions, which is how this plugin works",
 		},
@@ -320,6 +336,19 @@ const TREE = place("pi", Pi.name, "Root", {
 		}),
 	],
 });
+
+/** A place as `place` makes it, with what it holds. */
+type Holding = { readonly children?: readonly Holding[] };
+
+/** The tree with `things` in the asking session. */
+function withThings(things: FilesStandIn["things"]): typeof TREE {
+	const [growth, ...others] = (TREE as Holding).children ?? [];
+	const [asking, ...sessions] = growth?.children ?? [];
+	return {
+		...TREE,
+		children: [{ ...growth, children: [{ ...asking, things }, ...sessions] }, ...others],
+	} as typeof TREE;
+}
 
 /** A session's conversation, handing each message to `take`. */
 function feed(of: SessionId, take: (text: string, id: string) => void, mayWrite: () => boolean): StandIn {
@@ -378,5 +407,58 @@ function uploadsFacet(server: { refuseUpload: boolean; uploaded: string[] }) {
 	}
 	return defineFacet((_host, self) =>
 		composerPart(self, { slot: "attach", part: "test.uploads", component: Attacher }),
+	);
+}
+
+const Speak: Command = {
+	id: "test.microphone.speak" as Command["id"],
+	title: "Speak" as unknown as Command["title"],
+	keys: ["mod+shift+d"],
+};
+
+/** Stands in for a dictation: it hides the box's arrow while it records, and can stop, or stop and send. */
+const microphoneFacet = defineFacet((_host, self) => {
+	composerPart(self, { slot: "controls", part: "test.microphone", component: Microphone });
+	command(self, Speak);
+});
+
+function Microphone({ insert, focus, where }: ComposerButtonProps) {
+	const actions = Composer.useActions();
+	const [recording, setRecording] = useState(false);
+	useCommand(Speak, () => setRecording(true));
+	if (!recording)
+		return (
+			<button data-where={JSON.stringify(where)} onClick={() => setRecording(true)} type="button">
+				Dictate
+			</button>
+		);
+	const stop = () => {
+		setRecording(false);
+		insert("spoken words");
+	};
+	return (
+		<>
+			<style>{"[data-composer-send] { display: none; }"}</style>
+			<button
+				onClick={() => {
+					stop();
+					focus();
+				}}
+				type="button"
+			>
+				Stop
+			</button>
+			<button
+				onClick={() => {
+					stop();
+					actions.submit();
+				}}
+				type="button"
+			>
+				Stop and send
+			</button>
+			{/* A button without a type is this in a form. */}
+			<button type="submit">Untyped</button>
+		</>
 	);
 }

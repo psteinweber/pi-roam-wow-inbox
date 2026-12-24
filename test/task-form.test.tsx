@@ -211,10 +211,12 @@ it("tells the other session nothing while the agent that asked can't be told", a
 	assert.deepEqual(sent, []);
 });
 
-it("offers the text alone only once there is some, sends it, and leaves the task open", async () => {
+const sendTextOff = async () => ((await button("Send text")) as HTMLButtonElement).disabled;
+
+it("sends the text alone only once there is some, and leaves the task open", async () => {
 	const { sent } = await task();
 	const field = await page.screen.findByLabelText("Note (optional)");
-	assert.ok(page.screen.queryByRole("button", { name: "Send text" }) === null);
+	assert.ok(await sendTextOff());
 	await page.user.type(field, "Which card?");
 	await page.user.click(await button("Send text"));
 	await page.screen.findByText(/^Sent\. The task is still open/);
@@ -226,8 +228,8 @@ it("offers the text alone only once there is some, sends it, and leaves the task
 		sent[0]?.text ?? "",
 		/question or note from the user on the open task[\s\S]*wow__inbox__tasks__update: it keeps its number[\s\S]*withdraw it with pi__things__workspace__withdraw[\s\S]*Task: #12 Renew the domain[\s\S]*From the user: Which card\?$/,
 	);
-	assert.equal((field as HTMLTextAreaElement).value, "");
-	assert.ok(page.screen.queryByRole("button", { name: "Send text" }) === null);
+	assert.equal(field.textContent, "");
+	assert.ok(await sendTextOff());
 	await page.user.type(field, "Which card?");
 	await page.user.click(await button("Send text"));
 	await waitFor(() => assert.equal(sent.length, 2));
@@ -243,7 +245,7 @@ it("keeps text that couldn't be sent alone, and sends it once on a retry", async
 	await page.user.type(field, "Which card?");
 	await page.user.click(await button("Send text"));
 	await page.screen.findByText(/^Couldn't send it\. Your text is still here/);
-	assert.equal((field as HTMLTextAreaElement).value, "Which card?");
+	assert.equal(field.textContent, "Which card?");
 	server.refuseContext = false;
 	await page.user.click(await button("Send text"));
 	await page.screen.findByText(/^Sent\./);
@@ -255,6 +257,7 @@ it("asks the first agent about a task that was given on, with an image alone", a
 	const given = { by: "Paul", note: "", origin: { session, conversation: "1" } };
 	const { sent, server } = await task({ reachable: false, input: { ...INPUT, given }, address: INBOX_ITEM });
 	const field = await page.screen.findByLabelText("Note (optional)");
+	await page.user.click(field);
 	const event = new Event("paste", { bubbles: true, cancelable: true });
 	const files = [new File(["x"], "shot.png", { type: "image/png" })];
 	Object.defineProperty(event, "clipboardData", { value: { files, types: ["Files"], getData: () => "" } });
@@ -330,7 +333,7 @@ it("sends only the text with Cmd+Enter, and nothing from an empty field", async 
 	const field = await page.screen.findByLabelText("Note (optional)");
 	await page.user.type(field, "{Meta>}{Enter}{/Meta}");
 	await page.user.type(field, "Which card?{Meta>}{Enter}{/Meta}");
-	await waitFor(() => assert.equal((field as HTMLTextAreaElement).value, ""));
+	await waitFor(() => assert.equal(field.textContent, ""));
 	assert.deepEqual(
 		sent.map(({ to }) => to),
 		["agent"],

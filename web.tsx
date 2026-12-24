@@ -1,5 +1,5 @@
 // The page part: the forms for questions and tasks, the note on other requests, the Inbox's "Snoozed" tab and filters, the
-// numbers at the end of the titles, the task tool's switch, and the texts.
+// numbers at the end of the titles, the task tool's switch, the viewer for pictures, and the texts.
 //
 // The things plugin registers a form for questions too. Pi Roam keeps the first by plugin folder name and reports the
 // other; an installed plugin's folder name (`dir-…`, `git-…`, `npm-…`) sorts before `things`.
@@ -12,6 +12,7 @@ import { InboxList } from "./inbox-list.tsx";
 import { messages } from "./messages.ts";
 import { InboxNote } from "./note.tsx";
 import { TASK_SWITCHES, Task, TaskToolsKind } from "./own.ts";
+import { PictureViewer } from "./picture-viewer.tsx";
 import { QuestionContextForm } from "./question-form.tsx";
 import { QuestionTitle } from "./question-title.tsx";
 import { TaskForm } from "./task-form.tsx";
@@ -35,6 +36,7 @@ export default defineFacet((_host, self) => {
 	pageHold(self, InboxList);
 	pageHold(self, InboxJump);
 	pageHold(self, TitleNumbers);
+	pageHold(self, PictureViewer);
 	switchesPage(self, TaskToolsKind, {
 		makeRow: CheckRow,
 		title: messages.message("toolsTitle"),

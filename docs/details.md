@@ -12,7 +12,7 @@ person has to do it, and refuses a task without them. A due date is optional.
 - **Done** and **Decline** tell the agent what was pressed, with your words and images, and then close the task. Declined
   means: closed, and not done.
   If the agent can't be told, the task stays open and says so.
-- **Send text** appears at the text field once you wrote something or added an image. It sends that to the agent as a
+- **Send text** is the arrow in the text box, once you wrote something or added an image. It sends that to the agent as a
   question or note, and the task stays open. The agent answers in the chat and is asked to update the task if your text
   changes something in it.
 - **Hand off to…** opens one searchable list, which works with the keyboard and as a sheet on a phone:
@@ -60,7 +60,7 @@ person has to do it, and refuses a task without them. A due date is optional.
 - A question with choices keeps its choices and gets a "Context (optional)" field below them.
 - What you write goes to the asking conversation as a chat message from you, together with your choice, just before Pi
   Roam's own answer notice. It says that the notice can be ignored. Everyone who can read the session can read it.
-- You can paste or drop up to 4 images into the context field (PNG, JPEG, GIF, WebP). They are uploaded when you submit,
+- You can paste, drop or pick (**+**) up to 4 images in the context field (PNG, JPEG, GIF, WebP). They are uploaded when you submit,
   to the session's uploads folder, as files attached in the chat are. They stay there after the plugin is turned off.
 - "None of these, see context" sends your context as the answer, then closes the question as declined, because Pi Roam
   accepts only the offered choices. The message tells the agent so.
@@ -73,15 +73,45 @@ person has to do it, and refuses a task without them. A due date is optional.
 - Buttons above the Inbox list filter it by type (questions, tasks, sign-ins and so on) and by project, also both at once.
   Each row shows once there are two types or two projects. They count and filter the tab you are in. The choice lasts until the page is loaded again. Urgent items
   the filter hides are counted there. The arrows in an opened item ignore the filter.
-- Cmd+Enter (Ctrl+Enter on Windows and Linux) in a text field sends the answer or the note. On a task it sends
-  only the text, and the task stays open.
-- A question without choices has the same text field as before.
+- A question without choices has one text field for the answer.
 - If the context can't be sent, the answer isn't sent either, and the form says so.
+
+## Pictures and files
+
+- An agent can name a file in a question, a task or a reason, as `![text](/full/path.png)` or as a path in backticks. In the
+  opened item and on the card in the chat, a picture then shows as a small preview, and any other file is a link that
+  opens it in the session, as a path in the chat does.
+- A press on a preview opens it large: it fits the window, zooms to its real size, and steps through the item's other
+  pictures. Escape or its cross closes it. On a phone, swipe and pinch; Back there closes the item with it, as
+  Pi Roam takes one step back for everything open on top of the list.
+- Pictures are PNG, JPEG, GIF and WebP, up to 10 MB and 64 megapixels. A larger one, or a file that only has such a name,
+  is a link. SVG files are links too.
+- You see only what you can open in that session through Pi Roam itself. Its server checks that each time. In a session on
+  a machine you may not use yourself, that is the session's own folder and its uploads, so a picture in `/tmp` stays
+  hidden for you there.
+- If a file is gone or not yours to open, or you can't read the conversation, its path stays as text with "not available".
+  Answering works as always. Files in `/tmp` often vanish; the item keeps no copy.
+- Pictures from web addresses stay links. Nothing is loaded from the web until you press one.
+- Up to 20 files are looked up in one text. The paths after those stay text.
+
+## The text box
+
+- Every text field looks like the chat's box and takes words only: no mentions, no `/` commands.
+- Enter is always a new line, also where it sends in the chat. Cmd+Enter (Ctrl+Enter on Windows and Linux) sends the answer
+  or the note. On a task it sends only the text, and the task stays open.
+- Tasks and notes have a send arrow in the box. A question has none: **Submit** is the one button that answers.
+- What other plugins add beside the chat's send button shows here too, such as the microphone of a dictation plugin.
+  Without such a plugin there is none. Its keys work here once you are in the box; in the chat they stay the chat's.
+- If a dictation has a send button of its own, it sends the text of a task or a note. On a question it answers only when you
+  had picked an answer; otherwise your words wait in the field. A question without choices always waits for **Submit**.
+- While a dictation is still recording, the buttons of a question or a task and Cmd+Enter wait and say so, but not
+  Snooze or the buttons Pi Roam draws itself, such as Approve. Opening another item ends the recording without its words.
 
 ## What it can access
 
 - **In the browser**, as the signed-in person: it reads the item being answered to find its conversation, uploads added
-  images for that conversation, and sends messages there. It never reads messages. To hand a task to a session, it lists the
+  images for that conversation, and sends messages there. It never reads messages. Files an item names it reads only
+  through Pi Roam's own file access, with that person's rights. To hand a task to a session, it lists the
   sessions the person has a role in and sends one message to the chosen one. For the tabs, the filter and to forget old
   snoozes it reads the person's own Inbox items.
 - **On the server** it serves the task request type, the numbers of Inbox items (only of those the
@@ -96,6 +126,9 @@ person has to do it, and refuses a task without them. A due date is optional.
 
 ## Limits
 
+- A file is looked up on the machine and in the folder the conversation works in now, not where it worked when it asked. A
+  file changed since shows as it is now.
+- The preview of a picture reads the whole file, also on a phone.
 - Pi Roam's own Inbox counter still counts snoozed items.
 - A task that was given on has no card in the chat, and the agent can't withdraw it.
 - A task handed to a session is only a message there: no Inbox item, no end date, and nothing checks that it gets done.
@@ -121,6 +154,9 @@ person has to do it, and refuses a task without them. A due date is optional.
   open and 100 closed Inbox items.
 - The numbers on titles Pi Roam draws, the "Snoozed" tab, the order, the filter, the note, the "Urgent" label and the centred icons find their places in Pi Roam's page by its markup. If
   an update changes it, they are gone and every item shows in its usual place.
+- The box is drawn with the same published parts as the chat's, and other plugins' buttons come from Pi Roam's official list
+  of them. A plugin that looks for more than that in the chat's box may not work here. That a dictation is still recording
+  is seen by its hiding the send arrow, as it does in the chat; one that doesn't is not waited for.
 - Pi Roam has no official way to replace the question form. This plugin registers a second form for the built-in
   question type. Pi Roam uses the first by plugin folder name and logs that the form "is contributed twice". A Pi Roam
   update may change that.

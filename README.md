@@ -16,7 +16,7 @@ When an agent needs something only you can do, it sends a task with the steps an
 <img src="docs/task.png" alt="An opened task with its steps, a text to copy, and the buttons Snooze, Hand off to, Decline and Done" width="421">
 
 - Press **Done** or **Decline**, and the agent gets your note and images.
-- Ask something first with **Send text**. The task stays open, and the agent can update it.
+- Ask something first with the arrow in the text box. The task stays open, and the agent can update it.
 - **Hand off** a task to a person, to another session, or back to the agent.
 
 ## Answers with context

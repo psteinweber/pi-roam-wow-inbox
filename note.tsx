@@ -4,12 +4,13 @@
 // Pi Roam has no slot there, so a page hold finds the open detail by its attribute and draws the note into its end. If an
 // update renames the attribute, the note is gone and nothing else changes.
 
-import { Button, Notice, Stack, Text } from "@earendil-works/elanor-react";
+import { Notice, Stack, Text } from "@earendil-works/elanor-react";
 import { Question, type RequestId } from "@earendil-works/pi-roam/v1";
 import { createPortal, plugin, useAction, useMessages, usePageSlot, useRequest } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { noteMessage } from "./context-message.ts";
 import { useAttachReport, useImages } from "./images.tsx";
+import { useFilesOrigin } from "./item-files.tsx";
 import { useNumber } from "./item-numbers.ts";
 import { messages } from "./messages.ts";
 import styles from "./note.module.css";
@@ -18,7 +19,7 @@ import { wowInboxPlugin } from "./plugin.ts";
 import { Reason } from "./rich-text.tsx";
 import { type SentMessage, useSendMessage } from "./send-message.ts";
 import { SnoozeMenu } from "./snooze-menu.tsx";
-import { WordsField } from "./words-field.tsx";
+import { partAtWork, WordsField, withoutSent } from "./words-field.tsx";
 
 const DETAIL = "data-coding-inbox-detail";
 
@@ -58,72 +59,72 @@ function Note({ request, heading }: { readonly request: RequestId; readonly head
 	const added = useImages(request);
 	const { images, clear } = added;
 	const [uploads, reportUploads] = useAttachReport();
-	const [state, setState] = useState<"noteSent" | "noteFailed" | "imagesRefused">();
+	const [state, setState] = useState<"noteSent" | "noteFailed" | "imagesRefused" | "partAtWork">();
+	const sendPlace = useRef<HTMLSpanElement>(null);
 	const sending = useAction();
 	const send = useSendMessage(request);
 	const number = useNumber(request);
+	const origin = useFilesOrigin(shown);
 	// A question and a task have both in their own form.
 	if (!shown?.canAnswer || shown.type === Question.name || shown.type === Task.name) return null;
 	// Without the conversation there is nowhere to send a note.
 	const reachable = shown.conversation !== undefined;
 
-	const empty = text.trim() === "" && images.length === 0;
+	const isEmpty = (words: string) => words.trim() === "" && images.length === 0;
 	const preparing = images.length > 0 && uploads.kind === "loading";
-	const submit = async () => {
-		if (empty || preparing) return;
+	const submit = async (words: string) => {
+		if (isEmpty(words) || preparing) return;
 		setState(undefined);
-		const message = noteMessage(number, shown.description, shown.why, request, text);
+		const message = noteMessage(number, shown.description, shown.why, request, words);
 		const keep = (sent: SentMessage) => setNote((before) => ({ ...before, sent }));
 		const result = await sending.run((ctx) => send({ message, images, uploads, last: sent, keep }, ctx));
 		if (result.kind === "busy") return;
 		if (result.kind === "failed") return setState("noteFailed");
 		clear();
-		setNote({ text: "", sent: null });
+		setNote((before) => ({ text: withoutSent(before.text, words), sent: null }));
 		setState("noteSent");
 	};
 	return (
 		<div className={styles.note}>
-			<Reason heading={heading} plain={shown.why} text={shown.why} />
+			<Reason heading={heading} of={{ request, origin }} plain={shown.why} text={shown.why} />
 			<Stack align="stretch" gap="small">
 				{reachable && (
 					<>
 						<WordsField
+							arrow={{ label: t("noteSend"), disabled: isEmpty(text) || preparing || sending.pending }}
 							disabled={sending.pending}
-							images={added}
+							images={{
+								added,
+								report: reportUploads,
+								onAdded: (taken) => setState(taken ? undefined : "imagesRefused"),
+							}}
 							label={t("note")}
-							onImages={(taken) => setState(taken ? undefined : "imagesRefused")}
-							onSend={() => void submit()}
+							onSend={(words, by) => {
+								if (by === "key" && partAtWork(sendPlace)) setState("partAtWork");
+								else void submit(words);
+							}}
 							onText={(value) => {
 								setState(undefined);
 								setNote((before) => ({ ...before, text: value }));
 							}}
-							report={reportUploads}
+							placeholder={t("contextHint")}
 							request={request}
+							sendPlace={sendPlace}
+							shown={shown}
 							text={text}
 						/>
 						<Text className={styles.hint}>{t("noteHint")}</Text>
 					</>
 				)}
 				{state === "noteSent" && <Text render={<output />}>{t("noteSent")}</Text>}
-				{(state === "noteFailed" || state === "imagesRefused") && (
+				{state !== undefined && state !== "noteSent" && (
 					<Notice.Root live={false} semantic="negative">
 						<Notice.Icon />
 						<Notice.Title role="alert">{t(state)}</Notice.Title>
 					</Notice.Root>
 				)}
-				<Stack align="center" direction="row" gap="auto" wrap="wrap">
+				<Stack align="start">
 					<SnoozeMenu disabled={sending.pending} latest={shown.expiresAt} request={request} />
-					{reachable && (
-						<Button
-							disabled={empty || preparing}
-							hierarchy="secondary"
-							onClick={() => void submit()}
-							pending={sending.pending}
-							type="button"
-						>
-							{t("noteSend")}
-						</Button>
-					)}
 				</Stack>
 			</Stack>
 		</div>

@@ -23,3 +23,7 @@
 - Beside the "Urgent" label, the reason shows without its "Urgent: ".
 - English dates name the day before the month.
 - A line between the filters and the first item in every tab.
+- The text fields look like the chat's box and show what other plugins add there, such as a dictation's microphone. The
+  arrow in the box takes the place of "Send text" and "Send note", and a + button adds images.
+- Pictures an agent names by path show as small previews in questions, tasks and reasons. A press opens them large. Paths
+  to other files are links.
